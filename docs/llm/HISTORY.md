@@ -1,3 +1,4 @@
+- 2026-11-20 - Codex - Selectively installed reviewed DocKit aa04548 disposable-runtime policy and advisory checker; managed hashes/selected checks recorded by Home Infra. Runtime and product priorities unchanged; Dossier no_change for tooling-only adoption.
 
 
 - 2026-11-12 - Claude Code (claude-opus-5-5) - Corrected two statements that said Home Infra already catalogs the development copy: Home Infra records it in documentation only, and its catalog row waits for Plaud's integration admission under the Home Infra Portal integration policy. Files: docs/INFRA_CONTRACT.md, docs/operations/AGENT_DEVELOPMENT.md, history. Version impact: none (documentation only).

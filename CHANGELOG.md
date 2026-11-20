@@ -4,6 +4,12 @@ All notable changes to Plaud Mirror are documented in this file.
 
 This project follows Semantic Versioning (SemVer): MAJOR.MINOR.PATCH.
 
+## [0.17.1] - 2026-11-20
+
+### Changed
+
+- Adopt reviewed disposable-runtime lifecycle and advisory receipt validation; runtime unchanged.
+
 ## [0.17.0] - 2026-11-12
 
 ### Added

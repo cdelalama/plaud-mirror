@@ -1,4 +1,6 @@
-<!-- doc-version: 0.17.0 -->
+Last Updated: 2026-11-20 - Codex (shared tooling installation; historical observations preserved).
+
+<!-- doc-version: 0.17.1 -->
 
 ## Agent development runtime published - 2026-11-12
 
@@ -160,6 +162,10 @@ retained obligations, not completed or newly activated parallel execution.
 This file is the live operational snapshot. Durable rationale lives in `docs/llm/DECISIONS.md`. Phase boundaries live in `docs/ROADMAP.md`.
 
 ## Current Status
+
+- Last Updated: 2026-11-20 - Codex (shared tooling only).
+
+Shared tooling maintenance (2026-11-20): adopted reviewed LLM-DocKit aa04548 disposable-runtime lifecycle and advisory receipt checks. Undeclared runtime coverage is unproven. No application runtime or roadmap acceptance changed. See docs/RUNTIME_LIFECYCLE.md.
 
 - Last Updated: 2026-10-01 - Codex
 - Source 0.16.10 clarifies M0 and roadmap continuity under the shared policy;

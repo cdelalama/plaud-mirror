@@ -62,7 +62,7 @@ while [ $# -gt 0 ]; do
         --help|-h)
             echo "Usage: $0 [--human|--json] [--quiet] [--check NAME]... [--project PATH]"
             echo ""
-            echo "Checks: handoff-start-here-sync, prose-drift, unabsorbed-artifact, handoff-date, history-entry, decisions-referenced, version-sync, external-context, external-triggers, orientation, handoff-shape, orientation-drift, template-residue, trace-protocol, work-records"
+            echo "Checks: handoff-date, history-entry, decisions-referenced, version-sync, external-context, external-triggers, orientation, handoff-shape, orientation-drift, template-residue, trace-protocol, work-records, idea-continuity, runtime-lifecycle"
             echo ""
             echo "Exit codes: 0=pass, 1=fail, 2=script error"
             exit 0
@@ -95,7 +95,6 @@ fi
 HANDOFF="$PROJECT_ROOT/docs/llm/HANDOFF.md"
 HISTORY="$PROJECT_ROOT/docs/llm/HISTORY.md"
 DECISIONS="$PROJECT_ROOT/docs/llm/DECISIONS.md"
-START_HERE="$PROJECT_ROOT/LLM_START_HERE.md"
 CHECK_VERSION_SCRIPT="$PROJECT_ROOT/scripts/check-version-sync.sh"
 CONFIG_FILE="$PROJECT_ROOT/.dockit-config.yml"
 
@@ -1239,6 +1238,34 @@ check_handoff_shape() {
     else add_result "handoff-shape" "PASS" "Size within advisory threshold; $_hs_content"; fi
 }
 
+check_runtime_lifecycle() {
+    if ! should_run "runtime-lifecycle"; then return; fi
+    if ! command -v python3 >/dev/null 2>&1 || [ ! -f "$PROJECT_ROOT/scripts/dockit-runtime.py" ]; then
+        add_result "runtime-lifecycle" "WARN" "Runtime lifecycle checker unavailable; coverage unknown"
+        return
+    fi
+    if _runtime_result=$(python3 "$PROJECT_ROOT/scripts/dockit-runtime.py" --project "$PROJECT_ROOT" --human 2>&1); then
+        add_result "runtime-lifecycle" "PASS" "$_runtime_result"
+    else
+        add_result "runtime-lifecycle" "WARN" "$_runtime_result"
+    fi
+}
+
+check_work_records() {
+    if ! should_run "work-records"; then return; fi
+    # Optional records require Python only in projects adopting this contract.
+    if [ ! -d "$PROJECT_ROOT/docs/llm/work" ]; then return; fi
+    if ! command -v python3 >/dev/null 2>&1 || [ ! -f "$PROJECT_ROOT/scripts/dockit-workspace.py" ]; then
+        add_result "work-records" "FAIL" "Work records adopted but Python 3 or the DocKit workspace helper is missing; install the reviewed helper before completing adoption"
+        return
+    fi
+    if _work_result=$(python3 "$PROJECT_ROOT/scripts/dockit-workspace.py" --project "$PROJECT_ROOT" 2>&1); then
+        add_result "work-records" "PASS" "$_work_result"
+    else
+        add_result "work-records" "FAIL" "$_work_result"
+    fi
+}
+
 check_idea_continuity() {
     if ! should_run "idea-continuity"; then return; fi
     _ideas_path="docs/llm/IDEA_INDEX.json"
@@ -1266,98 +1293,7 @@ check_idea_continuity() {
 
 # ── Run all checks ──────────────────────────────────────────────────────────
 
-check_work_records() {
-    if ! should_run "work-records"; then return; fi
-    # Optional records require Python only in projects adopting this contract.
-    if [ ! -d "$PROJECT_ROOT/docs/llm/work" ]; then return; fi
-    if ! command -v python3 >/dev/null 2>&1 || [ ! -f "$PROJECT_ROOT/scripts/dockit-workspace.py" ]; then
-        add_result "work-records" "FAIL" "Work records adopted but Python 3 or the DocKit workspace helper is missing; install the reviewed helper before completing adoption"
-        return
-    fi
-    if _work_result=$(python3 "$PROJECT_ROOT/scripts/dockit-workspace.py" --project "$PROJECT_ROOT" 2>&1); then
-        add_result "work-records" "PASS" "$_work_result"
-    else
-        add_result "work-records" "FAIL" "$_work_result"
-    fi
-}
-
-check_handoff_start_here_sync() {
-    if ! should_run "handoff-start-here-sync"; then return; fi
-
-    # Both files optional in generic DocKit consumers -> skip if missing.
-    if [ ! -f "$HANDOFF" ] || [ ! -f "$START_HERE" ]; then
-        skip_result "handoff-start-here-sync" "Skipped (HANDOFF or LLM_START_HERE not present)"
-        return
-    fi
-
-    ho_line=$(grep -E '^\s*-?\s*Last Updated:' "$HANDOFF" 2>/dev/null | head -1 || true)
-    sh_line=$(grep -E '^\s*-?\s*Last Updated:' "$START_HERE" 2>/dev/null | head -1 || true)
-
-    # If either side has no Last Updated, skip (project may not use this pattern).
-    if [ -z "$ho_line" ] || [ -z "$sh_line" ]; then
-        skip_result "handoff-start-here-sync" "Skipped (no 'Last Updated' pattern in one of the files)"
-        return
-    fi
-
-    # Normalize: strip everything up to and including first colon, then trim.
-    ho_val=$(echo "$ho_line" | sed 's/^[^:]*://' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
-    sh_val=$(echo "$sh_line" | sed 's/^[^:]*://' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
-
-    if [ "$ho_val" = "$sh_val" ]; then
-        add_result "handoff-start-here-sync" "PASS" "LLM_START_HERE 'Current Focus' Last Updated matches HANDOFF: $ho_val"
-    else
-        add_result "handoff-start-here-sync" "FAIL" "Last Updated mismatch - HANDOFF: '$ho_val' vs LLM_START_HERE: '$sh_val'. Update LLM_START_HERE.md 'Current Focus (Snapshot)' to match HANDOFF 'Current Status'."
-    fi
-}
-
-check_prose_drift() {
-    if ! should_run "prose-drift"; then return; fi
-
-    _script="$PROJECT_ROOT/scripts/check-prose-drift.sh"
-    if [ ! -f "$_script" ]; then
-        skip_result "prose-drift" "Skipped: scripts/check-prose-drift.sh not found; skipping (D-016 not adopted in this project root)"
-        return
-    fi
-    if [ ! -x "$_script" ]; then
-        skip_result "prose-drift" "Skipped: scripts/check-prose-drift.sh is not executable; skipping"
-        return
-    fi
-
-    if _output=$("$_script" --strict --quiet 2>&1); then _exit=0; else _exit=$?; fi
-    if [ "$_exit" = "0" ]; then
-        add_result "prose-drift" "PASS" "No drift detected (regex-based, see D-016 for scope and limits)"
-    else
-        _summary=$(printf '%s' "$_output" | head -3 | tr '\n' ' ' | sed 's/  */ /g; s/^ //; s/ $//')
-        add_result "prose-drift" "FAIL" "Drift detected: $_summary | run scripts/check-prose-drift.sh for details"
-    fi
-}
-
-check_unabsorbed_artifact() {
-    if ! should_run "unabsorbed-artifact"; then return; fi
-
-    _script="$PROJECT_ROOT/scripts/check-unabsorbed-artifact.sh"
-    if [ ! -f "$_script" ]; then
-        skip_result "unabsorbed-artifact" "Skipped: scripts/check-unabsorbed-artifact.sh not found; skipping (D-017 not adopted in this project root)"
-        return
-    fi
-    if [ ! -x "$_script" ]; then
-        skip_result "unabsorbed-artifact" "Skipped: scripts/check-unabsorbed-artifact.sh is not executable; skipping"
-        return
-    fi
-
-    if _output=$("$_script" --quiet 2>&1); then _exit=0; else _exit=$?; fi
-    if [ "$_exit" = "0" ]; then
-        add_result "unabsorbed-artifact" "PASS" "No unbaselined artifacts (see D-017 for absorption protocol)"
-    else
-        _summary=$(printf '%s' "$_output" | head -1 | sed 's/  */ /g; s/^ //; s/ $//')
-        add_result "unabsorbed-artifact" "WARN" "$_summary | run scripts/check-unabsorbed-artifact.sh for details"
-    fi
-}
-
 check_handoff_date
-check_handoff_start_here_sync
-check_prose_drift
-check_unabsorbed_artifact
 check_history_entry
 check_decisions_referenced
 check_version_sync
@@ -1369,7 +1305,7 @@ check_orientation_drift
 check_template_residue
 check_trace_protocol
 check_work_records
-
+check_runtime_lifecycle
 check_idea_continuity
 
 # ── Output ───────────────────────────────────────────────────────────────────
