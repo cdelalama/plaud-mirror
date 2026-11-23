@@ -17,3 +17,5 @@ This index describes retained work, not permission to delete it.
 - [idea-continuity-20261007](work/idea-continuity-20261007.json): closed; implement durable idea continuity and scoped historical recovery.
 
 - [agent-dev-publish-20261112](work/agent-dev-publish-20261112.json): closed; published the D-028 isolated development runtime as 0.17.0 and rebuilt the dev-vm copy from it; checkout retained.
+- [wt_28aef06ac63328e9](work/wt_28aef06ac63328e9.json): closed; Retained task checkout: codex/agent-dev-runtime-20260915
+- [wt_e3af0bb693bd797e](work/wt_e3af0bb693bd797e.json): closed; Retained task checkout: codex/plaud-reanalysis-dossier-20260929

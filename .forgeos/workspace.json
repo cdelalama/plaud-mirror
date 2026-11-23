@@ -1,0 +1,8 @@
+{
+  "schema": 1,
+  "regenerable": [
+    "apps/api/dist/",
+    "apps/web/dist/",
+    "packages/shared/dist/"
+  ]
+}

@@ -1,6 +1,20 @@
-Last Updated: 2026-11-20 - Codex (shared tooling installation; historical observations preserved).
+Last Updated: 2026-11-23 - Claude Code (workspace clean-up under the Home Infra agent-resource lifecycle decision; historical observations preserved).
 
-<!-- doc-version: 0.17.1 -->
+<!-- doc-version: 0.17.2 -->
+
+## Workspaces clean up behind themselves - 2026-11-23
+
+Last Updated: 2026-11-23 - Claude Code (claude-opus-5-5). Carlos asked why this
+repository had so many branches and wanted everything in `main` with the rest
+deleted, and a protocol that never accumulates them again. All 11 branches were
+already contained in `main` (the one unmerged commit, 61a1fc6, had been re-applied
+as 4331dbc). Home Infra (agent-resource lifecycle decision, 2026-11-23) now requires work on the default branch and
+retirement of every task workspace at closeout with ForgeOS 0.50.0
+`task-workspace retire`. This release (0.17.2, tooling only) adopts the DocKit
+4.22.0 `workspace-leftovers` check, accredits the three `dist/` build outputs in
+`.forgeos/workspace.json`, and publishes closed records for the two legacy
+checkouts. The attended retirement of the ten checkouts and their branches is
+recorded below once executed. No application runtime changed.
 
 ## Agent development runtime published - 2026-11-12
 
@@ -162,6 +176,10 @@ retained obligations, not completed or newly activated parallel execution.
 This file is the live operational snapshot. Durable rationale lives in `docs/llm/DECISIONS.md`. Phase boundaries live in `docs/ROADMAP.md`.
 
 ## Current Status
+
+- Last Updated: 2026-11-23 - Claude Code (workspace clean-up only).
+
+Workspace clean-up (2026-11-23): Home Infra agent-resource lifecycle decision (work on `main`; retire task workspaces at closeout). DocKit 4.22.0 `workspace-leftovers` adopted selectively; build outputs accredited in `.forgeos/workspace.json`; ten legacy task checkouts and their branches are retired with ForgeOS `task-workspace retire` after Carlos reviews the dry-run plans. No application runtime or roadmap change.
 
 - Last Updated: 2026-11-20 - Codex (shared tooling only).
 

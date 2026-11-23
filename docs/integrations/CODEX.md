@@ -1,4 +1,4 @@
-<!-- doc-version: 0.17.1 -->
+<!-- doc-version: 0.17.2 -->
 # Codex CLI Integration
 
 LLM-DocKit's session-start onboarding uses `scripts/dockit-bootstrap-context.sh`.

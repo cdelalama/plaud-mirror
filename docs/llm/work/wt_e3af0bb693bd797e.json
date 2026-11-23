@@ -1,0 +1,10 @@
+{
+  "artifacts": [],
+  "branch": "codex/plaud-reanalysis-dossier-20260929",
+  "id": "wt_e3af0bb693bd797e",
+  "next_step": "Dossier reassessment receipt is contained in main; retire the checkout (D-030).",
+  "project": "plaud-mirror",
+  "purpose": "Retained task checkout: codex/plaud-reanalysis-dossier-20260929",
+  "schema": 1,
+  "state": "closed"
+}

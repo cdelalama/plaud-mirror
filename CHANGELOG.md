@@ -4,6 +4,15 @@ All notable changes to Plaud Mirror are documented in this file.
 
 This project follows Semantic Versioning (SemVer): MAJOR.MINOR.PATCH.
 
+## [0.17.2] - 2026-11-23
+
+### Changed
+
+- Adopt LLM-DocKit 4.22.0 `workspace-leftovers` check and the retire-at-closeout
+  workspace section (Home Infra D-030); accredit build outputs for ForgeOS
+  workspace retirement; publish closed records for two legacy task checkouts.
+  Tooling and documentation only; no application runtime change.
+
 ## [0.17.1] - 2026-11-20
 
 ### Changed

@@ -1,4 +1,4 @@
-<!-- doc-version: 0.17.1 -->
+<!-- doc-version: 0.17.2 -->
 # Project Context - Plaud Mirror
 
 ## Vision

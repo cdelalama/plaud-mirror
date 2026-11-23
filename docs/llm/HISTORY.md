@@ -1,3 +1,4 @@
+- 2026-11-23 - Claude Code (claude-opus-5-5) - Workspace clean-up for Home Infra D-030 (0.17.2, tooling only): selective DocKit 4.22.0 adoption (validator with workspace-leftovers, scripts/dockit-leftovers.py, bootstrap notice, workspace-ownership section), `.forgeos/workspace.json` accrediting apps/api, apps/web and packages/shared dist/, closed records for the two legacy codex/* checkouts. All 11 branches already contained in main (61a1fc6 superseded by 4331dbc). Review: Codex gpt-6.2-astra GO on the shared tooling. Trace: role=executor; state=source-ready; next=Carlos reviews dry-run plans, then attended retirement.
 - 2026-11-20 - Codex - Selectively installed reviewed DocKit aa04548 disposable-runtime policy and advisory checker; managed hashes/selected checks recorded by Home Infra. Runtime and product priorities unchanged; Dossier no_change for tooling-only adoption.
 
 
