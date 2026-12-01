@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "project": "plaud-mirror",
-  "validator_sha256": "b1fe8e98663e6d03b440ed05a35578ffee5787750ba4f5adef32e672db521def",
+  "validator_sha256": "81030354b0dcc0c08b34979f52716ae577f8b1df8d283f558f0c27239c4b3a1b",
   "registers": [
     {
       "path": "docs/llm/DECISIONS.md",

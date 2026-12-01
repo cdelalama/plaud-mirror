@@ -4,6 +4,14 @@ All notable changes to Plaud Mirror are documented in this file.
 
 This project follows Semantic Versioning (SemVer): MAJOR.MINOR.PATCH.
 
+## [0.17.3] - 2026-12-01
+
+### Changed
+
+- Adopt LLM-DocKit 4.28.1 (full template sync): publication, learning and trace
+  helpers, bounded Stop gate replacing the per-edit hook, leave-no-residue,
+  agent roles and Orca integration docs. Tooling and documentation only.
+
 ## [0.17.2] - 2026-11-23
 
 ### Changed

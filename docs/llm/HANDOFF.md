@@ -1,6 +1,20 @@
-Last Updated: 2026-11-23 - Claude Code (workspace clean-up under the Home Infra agent-resource lifecycle decision; historical observations preserved).
+Last Updated: 2026-12-01 - Claude Code (DocKit 4.28.1 adoption; Plaud 4.0 sync repair in progress; historical observations preserved).
 
-<!-- doc-version: 0.17.2 -->
+<!-- doc-version: 0.17.3 -->
+
+## Sync stopped by the Plaud 4.0 account migration - 2026-12-01
+
+Last Updated: 2026-12-01 - Claude Code (claude-opus-5-5). Carlos noticed sync had
+stopped. Read-only diagnosis on the NAS: since the runtime restarted after the NAS
+incident (2026-11-26 16:33 UTC) every 15-minute run reports 0 Plaud recordings.
+Plaud migrated the account to 4.0; the legacy listing `/file/simple/web` answers
+HTTP 200 with `status -1800907` ("Account migrated to 4.0"), which the client
+parsed as an empty list, so health and the protocol status stayed "ok". The 4.0
+listing works with the same token: 977 items, 963 already mirrored (`of_` +
+legacy id), 14 new recordings from 2026-11-19..26 missing; 13 older local rows
+are absent from the 4.0 listing and must not be inferred as upstream deletions.
+0.17.3 adopts LLM-DocKit 4.28.1 (full sync); the 4.0 client, fail-closed status
+handling and degraded monitoring follow as a separate release.
 
 ## Workspaces clean up behind themselves - 2026-11-23
 
@@ -176,6 +190,10 @@ retained obligations, not completed or newly activated parallel execution.
 This file is the live operational snapshot. Durable rationale lives in `docs/llm/DECISIONS.md`. Phase boundaries live in `docs/ROADMAP.md`.
 
 ## Current Status
+
+- Last Updated: 2026-12-01 - Claude Code.
+
+Plaud 4.0 migration (2026-12-01): production 0.16.1 has mirrored nothing since 2026-11-26 because the legacy listing returns `status -1800907`; 14 new recordings are pending at Plaud, nothing is lost. Repair in progress (4.0 client, fail-closed status, degraded monitoring). DocKit 4.28.1 adopted in 0.17.3.
 
 - Last Updated: 2026-11-23 - Claude Code (workspace clean-up only).
 

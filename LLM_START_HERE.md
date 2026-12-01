@@ -1,4 +1,4 @@
-<!-- doc-version: 0.17.2 -->
+<!-- doc-version: 0.17.3 -->
 
 ## Agent development runtime published - 2026-11-12
 
@@ -111,6 +111,36 @@ Recommended reading order:
 
 ## Critical Rules (Non-Negotiable)
 
+<!-- DOCKIT-TEMPLATE:START leave-no-residue -->
+### Leave no residue
+
+A task is not done while something it created only in order to do the work
+still exists. Authority: Carlos, 2026-11-26; `docs/LEAVE_NO_RESIDUE.md`.
+
+1. Residue is what a task makes on the way and nobody will use afterwards: test
+   and qualification containers, images built or pulled for a test, scratch and
+   staging folders, temporary files, restore rehearsals, the task's own copies
+   taken before a change, task branches and worktrees, superseded drafts, raw
+   logs and transport archives.
+2. Know what removes a disposable thing before creating it. Prefer forms that
+   remove themselves (`--rm`, a self-deleting temporary directory, a stream).
+3. Nothing that runs repeatedly may create and destroy a resource per request,
+   poll or read. Use a long-lived process, a native tool or a cache.
+4. Remove only what this task created and is authorized to remove, and verify
+   that it is gone. A copy the task took before a change goes when the change is
+   verified, unless the project's rollback or retention rule keeps it.
+5. Anything kept is written down: what, why, who owns it and until when.
+6. Custody, backup, rollback and history obligations prevail over this rule.
+   Never delete or shrink evidence, backups, data volumes, other sessions' work,
+   user data or objects of unknown origin in order to tidy up: report them. An
+   unreferenced volume may hold data.
+7. Closeout states what the task created, what it removed and what it kept under
+   point 5. "Created nothing disposable" is a valid statement.
+
+Applied by `docs/RUNTIME_LIFECYCLE.md` (runtime) and the `workspace-ownership`
+section (workspaces). `workspace-leftovers` warns on backup/temporary files.
+<!-- DOCKIT-TEMPLATE:END leave-no-residue -->
+
 ### Language Policy
 - Canonical engineering documentation, code identifiers, comments and file names: English.
 - Conversation with Carlos and all operator-facing prose: Spanish.
@@ -164,6 +194,12 @@ Recommended reading order:
   source disclosure is implied. Report an actual blocker and retain the draft;
   do not call the Dossier current while it is stale. Receipt-only commits do
   not trigger another capture. See the closeout section in OPERATOR_CLARITY.md.
+- Deliver every report, study, comparison or long explanation meant for the
+  operator as a readable HTML page with a link that opens on a phone. Claude
+  publishes it with its Artifact tool and gives the link; an agent without such
+  a tool gives an equivalent HTTPS link or hands publication to one that has it.
+  A Markdown file or a local path alone is never the delivery. Keep the chat
+  summary short and put the link in it. See OPERATOR_CLARITY.md.
 <!-- DOCKIT-TEMPLATE:END operator-clarity -->
 
 <!-- DOCKIT-TEMPLATE:START idea-continuity -->
@@ -201,16 +237,20 @@ were captured. Complete the existing Dossier refresh/no_change assessment.
 <!-- DOCKIT-TEMPLATE:END doc-sync-rules -->
 
 <!-- DOCKIT-TEMPLATE:START commit-policy -->
-### Commit Message Policy
-- Every response that includes code or documentation changes must end with suggested commit information:
-  - **Title:** under 72 characters
-  - **Description:** under 200 characters, focused on user impact and why the change matters
-- Format:
-  `
-  ## Commit Info
-  **Title:** <concise title>
-  **Description:** <short explanation of what changed and why>
-  `
+### Publish work before declaring completion
+
+Follow `docs/PUBLICATION_CLOSEOUT.md`. Finished authorized source changes are
+validated, reviewed, committed and published in the same session through the
+owner's ordinary workflow. Do not stop at a suggested commit message or leave
+work uncommitted/unpushed without a concrete blocker and retained handoff.
+A local commit or a task-branch push is not default-branch completion. Preserve
+concurrent work, secrets, signing/review safeguards and history; never force-push
+or publish outside existing authority. Reconcile a refused ordinary push and
+retry. After publication, run `scripts/dockit-publication.py --require-published`
+once, then retire task resources through the owner tool and verify absence.
+Offline `publication-state` warns during work; the live final gate must pass
+before declaring publication complete. Report actual commit and publication,
+checks and retained exceptions rather than only suggesting what to commit.
 <!-- DOCKIT-TEMPLATE:END commit-policy -->
 
 <!-- DOCKIT-TEMPLATE:START version-management -->
@@ -233,6 +273,7 @@ were captured. Complete the existing Dossier refresh/no_change assessment.
 
 ## Current Focus (Snapshot)
 
+- 2026-12-01 - Claude Code: sync stopped since 2026-11-26 because Plaud migrated the account to 4.0 (legacy listing returns status -1800907, parsed as empty); repair in progress; DocKit 4.28.1 adopted (0.17.3).
 - 2026-11-23 - Claude Code: workspace clean-up under Home Infra D-030 (work on `main`, retire task workspaces at closeout); DocKit 4.22.0 leftover check adopted; no runtime change.
 - Last Updated: 2026-10-01 - Codex
 - Source 0.16.10 clarifies M0 and roadmap continuity under the shared policy;
@@ -372,11 +413,14 @@ Time verification:
   `Sent: unverified client time YYYY-MM-DD HH:MM:SS <claimed-tz>`.
 - Prefer generating the close-out scaffold immediately before sending it:
   ```sh
-  scripts/dockit-trace-status.sh --role executor --subject "<commit/task>" \
+  scripts/dockit-trace-status.sh --format auto --role executor --subject "<commit/task>" \
     --validation "<checks>" --next "<next gate>"
   ```
   This prints current HEAD, local/upstream state, worktree cleanliness, version,
-  and verified local/UTC time from git/date instead of relying on memory.
+  and verified local/UTC time from git/date instead of relying on memory. In
+  Orca, place the returned `::orca-visual` directive on its own line in the
+  substantive reply, outside code fences; add `--language es` for Spanish
+  operators. Do not select `--format text` merely to copy an example.
 
 Recommended `Resulting state` shape:
 
@@ -433,6 +477,24 @@ convention with:
 trace_protocol:
   enabled: false
 ```
+
+### Capability-based presentation
+
+Use `scripts/dockit-trace-status.sh` to collect one snapshot. `--format auto`
+(the default) emits a static HTML card when the client provides the writable
+`ORCA_CHAT_SCRATCH_DIR` capability; show the returned `::orca-visual` directive.
+Use `--language es` for Spanish operator views. When Orca supplies that
+capability, HTML is the required operator-facing Trace presentation: verify
+the collector returned `::orca-visual` and place it on its own line outside
+code fences. Use `--format text` only when the receiver (human or agent)
+cannot see Orca visuals or the operator explicitly requests text. If `auto`
+returns text despite the capability, send that text and state the rendering
+failure. Without the capability, `auto` returns text.
+`docs/integrations/ORCA.md` defines the adapter.
+No container, polling or network is needed. Delivered HTML is retained chat
+history with a fresh filename, not disposable scratch. HANDOFF/HISTORY stay
+textual; neither presentation replaces review provenance or freshness checks.
+
 <!-- DOCKIT-TEMPLATE:END trace-protocol -->
 
 <!-- DOCKIT-TEMPLATE:START independent-review-policy -->
@@ -474,6 +536,13 @@ review constraints remain in force. Projects that exclude this section through
 `.dockit-config.yml` must keep the exception and its authority visible.
 The source policy belongs to LLM-DocKit; Claude Code's user `model` setting is a
 separate runtime default and does not prove that project copies were synchronized.
+
+Roles are model-independent: see `docs/AGENT_ROLES.md`. Separate role, family,
+actual/requested model, client, account alias, session and task. Two accounts of
+the same family do not satisfy a required cross-family independent review.
+ForgeOS owns runtime assignment/routing; projects own scope and acceptance.
+Unknown effective model metadata remains unknown, never inferred from an alias.
+
 <!-- DOCKIT-TEMPLATE:END independent-review-policy -->
 
 <!-- DOCKIT-TEMPLATE:START runtime-lifecycle -->
@@ -490,7 +559,23 @@ never inferred from missing records. Use scripts/dockit-runtime.py --strict for
 runtime closeout. Do not delete unknown objects, data volumes, images or historical
 snapshots by age. DocKit checks declarations; host reconciliation finds undeclared
 objects. Installing this rule does not install a garbage collector.
+Validation commands also own their children and scratch files. Avoid per-edit
+history scans. Verify retirement on success, failure and cancellation and
+reconcile an interrupted run before retrying. Follow docs/RUNTIME_LIFECYCLE.md.
 <!-- DOCKIT-TEMPLATE:END runtime-lifecycle -->
+
+<!-- DOCKIT-TEMPLATE:START failure-learning -->
+### Learn from corrections
+
+When Carlos or another operator points out a recurring factual or operational
+error, fix the active task and follow `docs/FAILURE_LEARNING.md`. Record an
+attributed case in `docs/llm/FAILURE_LEARNING.json`, trace the mistaken source
+and current authority, add a concrete prevention artifact, and verify the
+actual affected client or service. Do not close a case on documentation alone.
+Run `scripts/dockit-validate-session.sh --check failure-learning` after adoption.
+The check sees only declared cases; author and reviewer still reconcile the
+conversation and the actual operator view.
+<!-- DOCKIT-TEMPLATE:END failure-learning -->
 
 <!-- DOCKIT-TEMPLATE:START footer -->
 ---

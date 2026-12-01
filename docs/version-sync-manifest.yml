@@ -20,7 +20,9 @@ targets:
 - path: docs/PROJECT_CONTEXT.md    marker: html-comment
 - path: docs/ARCHITECTURE.md       marker: html-comment
 - path: docs/VERSIONING_RULES.md   marker: html-comment
+- path: docs/integrations/CODEX.md marker: html-comment
 - path: docs/llm/HANDOFF.md        marker: html-comment
+- path: docs/DELIVERY_CONTRACT.md marker: html-comment
 # --- Project-specific entries (preserved by dockit-sync) ---
 - path: package.json               marker: json-version
 - path: package-lock.json          marker: package-lock-version
@@ -39,6 +41,4 @@ targets:
 - path: docs/operations/AUTH_AND_SYNC.md marker: html-comment
 - path: docs/operations/UPSTREAM_WATCH.md marker: html-comment
 - path: docs/operations/NAS_MIGRATION_2026-09-13.md marker: html-comment
-- path: docs/DELIVERY_CONTRACT.md marker: html-comment
 
-- path: docs/integrations/CODEX.md marker: html-comment
