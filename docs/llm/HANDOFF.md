@@ -20,7 +20,21 @@ HTTPS storage host, no redirects), refuses upstream deletion (501) and device/
 scene filters (400), and degrades the protocol status (`upstream-inventory`,
 `sync-freshness`, `sync-failures`; severity `critical` is the alerting contract
 for Sentinel SEN-MON-027). Audited by Codex gpt-6.2-astra and Gemini 4 Neon
-XHigh; deployment receipt below once executed.
+XHigh.
+
+Deployment receipt (2026-12-01): NAS runs 0.18.2
+(`registry.lamanoriega.com/plaud-mirror:0.18.2@sha256:8b9788f8e8f1f7fb2655fe81c0c882aa0c223cbac20832eca714e0915d680e9b`,
+Doppler `plaud-mirror/prd` PLAUD_MIRROR_IMAGE). Coherent pre-upgrade backup
+`app.db.backup-20261201T121333Z-v0180-pre-upgrade` (integrity ok, 978 rows)
+retained as the rollback point. On 0.18.0, before its first run, the protocol
+status read degraded/critical ("Plaud reports 0 recordings while 977 are
+mirrored locally") - the detection that was missing for five days. First 4.0
+sync 12:29 UTC: Plaud 977, 14 recordings recovered (13 `f_` + 1 `of_`,
+2026-11-19..26, 257.6 MB, files verified), 0 failed; status ok 977/977.
+Validation: health/session auth required, operator login -> Range 206
+audio/opus on a recovered recording -> logout. 0.18.1 was published with a
+failing test and never deployed (0.18.2 fixes it). Rollback: 0.18.0 digest
+`sha256:6695ffef...`; the 0.16.1 image cannot read a 4.0 account.
 
 ## Workspaces clean up behind themselves - 2026-11-23
 
@@ -199,7 +213,7 @@ This file is the live operational snapshot. Durable rationale lives in `docs/llm
 
 - Last Updated: 2026-12-01 - Claude Code.
 
-Plaud 4.0 migration (2026-12-01): production 0.16.1 has mirrored nothing since 2026-11-26 because the legacy listing returns `status -1800907`; 14 new recordings are pending at Plaud, nothing is lost. Repair in progress (4.0 client, fail-closed status, degraded monitoring). DocKit 4.28.1 adopted in 0.17.3.
+Plaud 4.0 migration (2026-12-01): repaired. Production 0.16.1 had mirrored nothing since 2026-11-26 (legacy listing `status -1800907` read as empty). NAS now runs 0.18.2 (D-029); the 14 missing recordings (2026-11-19..26) were recovered on the first run and status is ok 977/977. Monitoring degrades to critical on an empty/stale/failing listing; Sentinel SEN-MON-027 consumption is the next step. DocKit 4.28.1 adopted in 0.17.3.
 
 - Last Updated: 2026-11-23 - Claude Code (workspace clean-up only).
 
