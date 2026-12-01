@@ -213,7 +213,7 @@ This file is the live operational snapshot. Durable rationale lives in `docs/llm
 
 - Last Updated: 2026-12-01 - Claude Code.
 
-Plaud 4.0 migration (2026-12-01): repaired. Production 0.16.1 had mirrored nothing since 2026-11-26 (legacy listing `status -1800907` read as empty). NAS now runs 0.18.2 (D-029); the 14 missing recordings (2026-11-19..26) were recovered on the first run and status is ok 977/977. Monitoring degrades to critical on an empty/stale/failing listing; Sentinel SEN-MON-027 consumption is the next step. DocKit 4.28.1 adopted in 0.17.3.
+Plaud 4.0 migration (2026-12-01): repaired. Production 0.16.1 had mirrored nothing since 2026-11-26 (legacy listing `status -1800907` read as empty). NAS now runs 0.18.2 (D-029); the 14 missing recordings (2026-11-19..26) were recovered on the first run and status is ok 977/977. Monitoring degrades to critical on an empty/stale/failing listing, and Sentinel SEN-MON-027 (0.40.0, active on the Pi since 2026-12-01) alerts by Telegram on critical, stale or unreachable status. DocKit 4.28.1 adopted in 0.17.3.
 
 - Last Updated: 2026-11-23 - Claude Code (workspace clean-up only).
 

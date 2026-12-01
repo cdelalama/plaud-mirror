@@ -273,7 +273,7 @@ checks and retained exceptions rather than only suggesting what to commit.
 
 ## Current Focus (Snapshot)
 
-- 2026-12-01 - Claude Code: Plaud 4.0 migration repaired; NAS runs 0.18.2, 14 recordings from 2026-11-19..26 recovered, status ok 977/977; monitoring now degrades on empty/stale/failing listings (D-029); Sentinel SEN-MON-027 next.
+- 2026-12-01 - Claude Code: Plaud 4.0 migration repaired; NAS runs 0.18.2, 14 recordings from 2026-11-19..26 recovered, status ok 977/977; monitoring degrades on empty/stale/failing listings (D-029) and Sentinel SEN-MON-027 alerts by Telegram.
 - 2026-11-23 - Claude Code: workspace clean-up under Home Infra D-030 (work on `main`, retire task workspaces at closeout); DocKit 4.22.0 leftover check adopted; no runtime change.
 - Last Updated: 2026-10-01 - Codex
 - Source 0.16.10 clarifies M0 and roadmap continuity under the shared policy;
