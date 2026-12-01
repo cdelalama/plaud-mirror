@@ -1,6 +1,6 @@
 Last Updated: 2026-12-01 - Claude Code (DocKit 4.28.1 adoption; Plaud 4.0 sync repair in progress; historical observations preserved).
 
-<!-- doc-version: 0.18.1 -->
+<!-- doc-version: 0.18.2 -->
 
 ## Sync stopped by the Plaud 4.0 account migration - 2026-12-01
 

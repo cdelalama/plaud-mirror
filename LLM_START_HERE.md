@@ -1,4 +1,4 @@
-<!-- doc-version: 0.18.1 -->
+<!-- doc-version: 0.18.2 -->
 
 ## Agent development runtime published - 2026-11-12
 

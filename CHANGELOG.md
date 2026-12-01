@@ -4,6 +4,15 @@ All notable changes to Plaud Mirror are documented in this file.
 
 This project follows Semantic Versioning (SemVer): MAJOR.MINOR.PATCH.
 
+## [0.18.2] - 2026-12-01
+
+### Fixed
+
+- 0.18.1 replaced the auth headline with the critical check when Plaud auth is
+  missing, breaking the protocol test it should have kept (0.18.1 was published
+  with that failing test and never deployed). Auth problems keep their headline;
+  other critical checks headline otherwise.
+
 ## [0.18.1] - 2026-12-01
 
 ### Fixed

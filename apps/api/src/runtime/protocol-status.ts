@@ -49,7 +49,8 @@ export function buildPlaudMirrorProtocolStatus(
   const condition = severityRank[severity] >= severityRank.watch ? "degraded" : "ok";
   // The worst critical check speaks first: "sync ok" must never headline a
   // critical snapshot (2026-12-01, the 0-listing case still read "ok").
-  const worst = checks.find((check) => check.severity === "critical");
+  // Auth problems keep their established headline.
+  const worst = health.auth.state === "healthy" ? checks.find((check) => check.severity === "critical") : undefined;
   const summary = worst
     ? `Plaud Mirror sync critical: ${worst.summary}`
     : buildSummary(health, plaudTotal, missingCount);
