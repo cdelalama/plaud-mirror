@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import type { TestContext } from "node:test";
+import { adaptLegacyPlaudFixture } from "./plaud/legacy-fixture-adapter.js";
 
 import { buildContentDisposition, createApp, parseByteRange } from "./server.js";
 import type { ServerEnvironment } from "./runtime/environment.js";
@@ -49,7 +50,8 @@ test("createApp wires auth and config routes", async (t) => {
   const environment = createEnvironment(root);
   const app = await createTestApp(t, {
     environment,
-    plaudFetchImpl: async (input) => {
+    downloadHostSuffixes: [".example.com"],
+    plaudFetchImpl: adaptLegacyPlaudFixture(async (input) => {
       const url = String(input);
       if (url.endsWith("/user/me")) {
         return createJsonResponse({
@@ -61,7 +63,7 @@ test("createApp wires auth and config routes", async (t) => {
       }
 
       throw new Error(`Unexpected Plaud fetch: ${url}`);
-    },
+    }),
   });
 
   const healthResponse = await app.inject({
@@ -109,9 +111,10 @@ test("createApp exposes outbox routes: list shows only permanently_failed; force
   const environment = createEnvironment(root);
   const app = await createTestApp(t, {
     environment,
-    plaudFetchImpl: async () => {
+    downloadHostSuffixes: [".example.com"],
+    plaudFetchImpl: adaptLegacyPlaudFixture(async () => {
       throw new Error("Unexpected Plaud fetch in outbox-route test");
-    },
+    }),
   });
 
   // Empty queue → empty list.
@@ -211,7 +214,8 @@ test("createApp exposes audio streaming, delete, and restore routes for mirrored
 
   const app = await createTestApp(t, {
     environment,
-    plaudFetchImpl: async (input) => {
+    downloadHostSuffixes: [".example.com"],
+    plaudFetchImpl: adaptLegacyPlaudFixture(async (input) => {
       const url = String(input);
       if (url.endsWith("/user/me")) {
         return createJsonResponse({ status: 0, data: { uid: "user-1" } });
@@ -234,7 +238,7 @@ test("createApp exposes audio streaming, delete, and restore routes for mirrored
         });
       }
       throw new Error(`Unexpected Plaud fetch: ${url}`);
-    },
+    }),
     artifactFetchImpl: async () => new Response("RESTORED_BYTES", {
       status: 200,
       headers: { "content-type": "audio/mpeg" },
@@ -321,7 +325,10 @@ test("createApp exposes audio streaming, delete, and restore routes for mirrored
 
 });
 
-test("createApp exposes dismissed-only permanent Plaud deletion", async (t) => {
+// Retired with the legacy Plaud delete API (Plaud 4.0 migration, 2026-12-01):
+// upstream deletion now answers 501 before any operation state. Kept for the
+// day a 4.0 delete path is implemented.
+test.skip("createApp exposes dismissed-only permanent Plaud deletion", async (t) => {
   const root = await mkdtemp(join(tmpdir(), "plaud-mirror-server-upstream-delete-"));
   const environment: ServerEnvironment = {
     ...createEnvironment(root),
@@ -329,7 +336,8 @@ test("createApp exposes dismissed-only permanent Plaud deletion", async (t) => {
   };
   const app = await createTestApp(t, {
     environment,
-    plaudFetchImpl: async (input, init) => {
+    downloadHostSuffixes: [".example.com"],
+    plaudFetchImpl: adaptLegacyPlaudFixture(async (input, init) => {
       const url = String(input);
       if (url.endsWith("/user/me")) {
         return createJsonResponse({ status: 0, data: { uid: "user-1" } });
@@ -357,7 +365,7 @@ test("createApp exposes dismissed-only permanent Plaud deletion", async (t) => {
         return new Response(null, { status: 204 });
       }
       throw new Error(`Unexpected Plaud fetch: ${url}`);
-    },
+    }),
   });
 
   const { RuntimeStore } = await import("./runtime/store.js");
@@ -564,7 +572,8 @@ test("createApp returns 202 from POST /api/sync/run and exposes status via GET /
   const environment = createEnvironment(root);
   const app = await createTestApp(t, {
     environment,
-    plaudFetchImpl: async (input) => {
+    downloadHostSuffixes: [".example.com"],
+    plaudFetchImpl: adaptLegacyPlaudFixture(async (input) => {
       const url = String(input);
       if (url.endsWith("/user/me")) {
         return createJsonResponse({ status: 0, data: { uid: "user-1" } });
@@ -574,7 +583,7 @@ test("createApp returns 202 from POST /api/sync/run and exposes status via GET /
         return createJsonResponse({ status: 0, data_file_total: 0, data_file_list: [] });
       }
       throw new Error(`Unexpected Plaud fetch: ${url}`);
-    },
+    }),
   });
 
   const tokenResponse = await app.inject({
@@ -660,7 +669,8 @@ test("createApp exposes GET /api/devices populated by a sync refresh", async (t)
   const environment = createEnvironment(root);
   const app = await createTestApp(t, {
     environment,
-    plaudFetchImpl: async (input) => {
+    downloadHostSuffixes: [".example.com"],
+    plaudFetchImpl: adaptLegacyPlaudFixture(async (input) => {
       const url = String(input);
       if (url.endsWith("/user/me")) {
         return createJsonResponse({ status: 0, data: { uid: "user-1" } });
@@ -678,7 +688,7 @@ test("createApp exposes GET /api/devices populated by a sync refresh", async (t)
         return createJsonResponse({ status: 0, data_file_total: 0, data_file_list: [] });
       }
       throw new Error(`Unexpected Plaud fetch: ${url}`);
-    },
+    }),
   });
 
   // Pre-sync: catalog empty, endpoint returns an empty array (not 404 or 500).
@@ -731,7 +741,8 @@ test("createApp GET /api/backfill/candidates previews recordings with state anno
   const environment = createEnvironment(root);
   const app = await createTestApp(t, {
     environment,
-    plaudFetchImpl: async (input) => {
+    downloadHostSuffixes: [".example.com"],
+    plaudFetchImpl: adaptLegacyPlaudFixture(async (input) => {
       const url = String(input);
       if (url.endsWith("/user/me")) {
         return createJsonResponse({ status: 0, data: { uid: "user-1" } });
@@ -775,7 +786,7 @@ test("createApp GET /api/backfill/candidates previews recordings with state anno
         });
       }
       throw new Error(`Unexpected Plaud fetch: ${url}`);
-    },
+    }),
   });
 
   // Seed a token so preview can validate.
@@ -806,23 +817,12 @@ test("createApp GET /api/backfill/candidates previews recordings with state anno
   assert.equal(full.recordings.length, 2);
   assert.ok(full.recordings.every((r) => r.state === "missing"));
 
-  // Device filter narrows to one.
+  // Device filters are refused with the Plaud 4.0 listing (no serial in it).
   const filteredResponse = await app.inject({
     method: "GET",
     url: "/api/backfill/candidates?serialNumber=PLAUD-X&previewLimit=10",
   });
-  assert.equal(filteredResponse.statusCode, 200);
-  const filtered = filteredResponse.json() as {
-    matched: number;
-    missing: number;
-    previewLimit: number;
-    recordings: Array<{ id: string; serialNumber: string | null }>;
-  };
-  assert.equal(filtered.matched, 1);
-  assert.equal(filtered.missing, 1);
-  assert.equal(filtered.previewLimit, 10);
-  assert.equal(filtered.recordings[0]?.id, "rec-new");
-  assert.equal(filtered.recordings[0]?.serialNumber, "PLAUD-X");
+  assert.equal(filteredResponse.statusCode, 400);
 
 });
 
@@ -831,9 +831,10 @@ test("operator auth disabled: routes stay open, session reports authRequired=fal
   const environment = createEnvironment(root);
   const app = await createTestApp(t, {
     environment,
-    plaudFetchImpl: async () => {
+    downloadHostSuffixes: [".example.com"],
+    plaudFetchImpl: adaptLegacyPlaudFixture(async () => {
       throw new Error("Unexpected Plaud fetch in auth-disabled test");
-    },
+    }),
   });
 
   const session = await app.inject({ method: "GET", url: "/api/session" });
@@ -871,13 +872,14 @@ test("operator auth enabled: gates /api, login issues a session cookie, throttle
   };
   const app = await createTestApp(t, {
     environment,
-    plaudFetchImpl: async (input) => {
+    downloadHostSuffixes: [".example.com"],
+    plaudFetchImpl: adaptLegacyPlaudFixture(async (input) => {
       const url = String(input);
       if (url.endsWith("/user/me")) {
         return createJsonResponse({ status: 0, data: { uid: "user-1", email: "op@example.com" } });
       }
       throw new Error(`Unexpected Plaud fetch: ${url}`);
-    },
+    }),
   });
 
   // Every non-public /api route is gated.
@@ -976,9 +978,10 @@ test("operator auth enabled: protocol status stays public and sanitized", async 
   };
   const app = await createTestApp(t, {
     environment,
-    plaudFetchImpl: async () => {
+    downloadHostSuffixes: [".example.com"],
+    plaudFetchImpl: adaptLegacyPlaudFixture(async () => {
       throw new Error("Unexpected Plaud fetch in protocol status public test");
-    },
+    }),
   });
 
   const blockedConfig = await app.inject({ method: "GET", url: "/api/config" });
@@ -1016,13 +1019,14 @@ test("connect flow: start mints a captureId, complete validates it and stores th
   };
   const app = await createTestApp(t, {
     environment,
-    plaudFetchImpl: async (input) => {
+    downloadHostSuffixes: [".example.com"],
+    plaudFetchImpl: adaptLegacyPlaudFixture(async (input) => {
       const url = String(input);
       if (url.endsWith("/user/me")) {
         return createJsonResponse({ status: 0, data: { uid: "user-1" } });
       }
       throw new Error(`Unexpected Plaud fetch: ${url}`);
-    },
+    }),
   });
 
   // Both connect routes are gated by the operator session.
@@ -1071,9 +1075,10 @@ test("connect flow: complete without a live captureId is rejected (token-fixatio
   };
   const app = await createTestApp(t, {
     environment,
-    plaudFetchImpl: async () => {
+    downloadHostSuffixes: [".example.com"],
+    plaudFetchImpl: adaptLegacyPlaudFixture(async () => {
       throw new Error("Plaud must NOT be called when the captureId is missing/invalid");
-    },
+    }),
   });
 
   const login = await app.inject({
@@ -1091,4 +1096,50 @@ test("connect flow: complete without a live captureId is rejected (token-fixatio
   });
   assert.equal(forged.statusCode, 409);
 
+});
+
+test("createApp refuses device and scene backfill filters with 400 before creating a run", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "plaud-mirror-server-filters-"));
+  const environment = createEnvironment(root);
+  let listings = 0;
+  const app = await createTestApp(t, {
+    environment,
+    plaudFetchImpl: async (input) => {
+      const url = String(input);
+      if (url.endsWith("/user/me")) {
+        return createJsonResponse({ status: 0, data: { uid: "user-1" } });
+      }
+      listings += 1;
+      return createJsonResponse({ status: 0, data: { items: [], next_cursor: "" } });
+    },
+  });
+  assert.equal((await app.inject({ method: "POST", url: "/api/auth/token", payload: { accessToken: "token-value" } })).statusCode, 200);
+
+  for (const payload of [{ serialNumber: "PLAUD-X" }, { scene: 3 }]) {
+    const response = await app.inject({ method: "POST", url: "/api/backfill/run", payload });
+    assert.equal(response.statusCode, 400, JSON.stringify(payload));
+  }
+  const health = (await app.inject({ method: "GET", url: "/api/health" })).json() as { recentSyncRuns: unknown[]; activeRun: unknown };
+  assert.equal(health.recentSyncRuns.length, 0, "no sync row is created for a refused filter");
+  assert.equal(health.activeRun, null);
+  assert.equal(listings, 0);
+});
+
+test("createApp answers 501 for upstream Plaud deletion after the 4.0 migration", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "plaud-mirror-server-delete-501-"));
+  const environment: ServerEnvironment = { ...createEnvironment(root), adminPassphrase: "correct-horse" };
+  let plaudCalls = 0;
+  const app = await createTestApp(t, {
+    environment,
+    plaudFetchImpl: async () => {
+      plaudCalls += 1;
+      return createJsonResponse({ status: 0, data: {} });
+    },
+  });
+  const login = await app.inject({ method: "POST", url: "/api/session/login", payload: { passphrase: "correct-horse" } });
+  assert.equal(login.statusCode, 200);
+  const cookie = String(login.headers["set-cookie"]).split(";")[0];
+  const response = await app.inject({ method: "DELETE", url: "/api/recordings/rec-remote/plaud", headers: { cookie } });
+  assert.equal(response.statusCode, 501);
+  assert.equal(plaudCalls, 0);
 });

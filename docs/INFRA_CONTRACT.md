@@ -1,4 +1,4 @@
-<!-- doc-version: 0.17.3 -->
+<!-- doc-version: 0.18.0 -->
 # Infra Contract
 
 Plaud Mirror publishes a `home-infra-protocol` project contract in

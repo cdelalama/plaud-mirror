@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, rm, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { adaptLegacyPlaudFixture } from "../plaud/legacy-fixture-adapter.js";
 
 import { SecretStore } from "./secrets.js";
 import { PlaudMirrorService } from "./service.js";
@@ -75,7 +76,8 @@ test("PlaudMirrorService saves a validated token into encrypted storage", async 
   });
   const secrets = new SecretStore(join(environment.dataDir, "secrets.enc"), environment.masterKey);
   const service = new PlaudMirrorService(environment, store, secrets, {
-    plaudFetchImpl: async (input) => {
+    downloadHostSuffixes: [".example.com"],
+    plaudFetchImpl: adaptLegacyPlaudFixture(async (input) => {
       assert.match(String(input), /\/user\/me$/);
       return createJsonResponse({
         status: 0,
@@ -84,7 +86,7 @@ test("PlaudMirrorService saves a validated token into encrypted storage", async 
           region: "eu",
         },
       });
-    },
+    }),
   });
 
   await service.initialize();
@@ -116,10 +118,11 @@ test("isolated development cannot gain Plaud authority or enable its scheduler",
   const secrets = new SecretStore(join(environment.dataDir, "secrets.enc"), environment.masterKey);
   let plaudFetchCalls = 0;
   const service = new PlaudMirrorService(environment, store, secrets, {
-    plaudFetchImpl: async () => {
+    downloadHostSuffixes: [".example.com"],
+    plaudFetchImpl: adaptLegacyPlaudFixture(async () => {
       plaudFetchCalls += 1;
       return createJsonResponse({ status: 0, data: {} });
-    },
+    }),
   });
   await service.initialize();
 
@@ -395,7 +398,8 @@ test("PlaudMirrorService backfill downloads audio and enqueues the webhook paylo
 
   const service = new PlaudMirrorService(environment, store, secrets, {
     scheduler: sched.scheduler,
-    plaudFetchImpl: async (input) => {
+    downloadHostSuffixes: [".example.com"],
+    plaudFetchImpl: adaptLegacyPlaudFixture(async (input) => {
       const url = String(input);
       if (url.endsWith("/user/me")) {
         return createJsonResponse({
@@ -448,7 +452,7 @@ test("PlaudMirrorService backfill downloads audio and enqueues the webhook paylo
       }
 
       throw new Error(`Unexpected Plaud fetch: ${url}`);
-    },
+    }),
     artifactFetchImpl: async (input) => {
       assert.equal(String(input), "https://storage.example.com/audio/rec-1.mp3");
       return new Response("hello", {
@@ -540,7 +544,8 @@ test("PlaudMirrorService runSync skips already-mirrored rows and pulls the first
   const sched = createDeterministicScheduler();
   const service = new PlaudMirrorService(environment, store, secrets, {
     scheduler: sched.scheduler,
-    plaudFetchImpl: async (input) => {
+    downloadHostSuffixes: [".example.com"],
+    plaudFetchImpl: adaptLegacyPlaudFixture(async (input) => {
       const url = String(input);
       plaudCalls.push(url);
       if (url.endsWith("/user/me")) {
@@ -608,7 +613,7 @@ test("PlaudMirrorService runSync skips already-mirrored rows and pulls the first
         });
       }
       throw new Error(`Unexpected Plaud fetch: ${url}`);
-    },
+    }),
     artifactFetchImpl: async (input) => {
       artifactCalls.push(String(input));
       return new Response("bytes", {
@@ -706,7 +711,8 @@ test("PlaudMirrorService re-downloads a database row whose audio size does not m
   const artifactCalls: string[] = [];
   const service = new PlaudMirrorService(environment, store, secrets, {
     scheduler: sched.scheduler,
-    plaudFetchImpl: async (input) => {
+    downloadHostSuffixes: [".example.com"],
+    plaudFetchImpl: adaptLegacyPlaudFixture(async (input) => {
       const url = String(input);
       if (url.endsWith("/user/me")) return createJsonResponse({ status: 0, data: { uid: "user-1" } });
       if (url.includes("/file/simple/web")) {
@@ -723,7 +729,7 @@ test("PlaudMirrorService re-downloads a database row whose audio size does not m
         return createJsonResponse({ status: 0, temp_url: "https://storage.example.com/audio/rec-missing-file.mp3" });
       }
       throw new Error(`Unexpected Plaud fetch: ${url}`);
-    },
+    }),
     artifactFetchImpl: async (input) => {
       artifactCalls.push(String(input));
       return new Response("fresh", { status: 200, headers: { "content-type": "audio/mpeg" } });
@@ -777,7 +783,8 @@ test("PlaudMirrorService continues after one poisoned recording and closes the r
   const sched = createDeterministicScheduler();
   const service = new PlaudMirrorService(environment, store, secrets, {
     scheduler: sched.scheduler,
-    plaudFetchImpl: async (input) => {
+    downloadHostSuffixes: [".example.com"],
+    plaudFetchImpl: adaptLegacyPlaudFixture(async (input) => {
       const url = String(input);
       if (url.endsWith("/user/me")) return createJsonResponse({ status: 0, data: { uid: "user-1" } });
       if (url.includes("/file/simple/web")) {
@@ -801,7 +808,7 @@ test("PlaudMirrorService continues after one poisoned recording and closes the r
         return createJsonResponse({ status: 0, temp_url: "https://storage.example.com/audio/rec-good.mp3" });
       }
       throw new Error(`Unexpected Plaud fetch: ${url}`);
-    },
+    }),
     artifactFetchImpl: async (input) => String(input).includes("rec-poisoned")
       ? new Response("gone", { status: 404 })
       : new Response("audio", { status: 200, headers: { "content-type": "audio/mpeg" } }),
@@ -842,7 +849,8 @@ test("PlaudMirrorService runSync with limit=0 only refreshes ranks and downloads
   const sched = createDeterministicScheduler();
   const service = new PlaudMirrorService(environment, store, secrets, {
     scheduler: sched.scheduler,
-    plaudFetchImpl: async (input) => {
+    downloadHostSuffixes: [".example.com"],
+    plaudFetchImpl: adaptLegacyPlaudFixture(async (input) => {
       const url = String(input);
       if (url.endsWith("/user/me")) {
         return createJsonResponse({ status: 0, data: { uid: "user-1" } });
@@ -882,7 +890,7 @@ test("PlaudMirrorService runSync with limit=0 only refreshes ranks and downloads
         });
       }
       throw new Error(`Unexpected Plaud fetch: ${url}`);
-    },
+    }),
     artifactFetchImpl: async (input) => {
       artifactCalls.push(String(input));
       return new Response("bytes", { status: 200, headers: { "content-type": "audio/mpeg" } });
@@ -926,7 +934,8 @@ test("PlaudMirrorService previewBackfillCandidates annotates each recording with
   });
   const secrets = new SecretStore(join(environment.dataDir, "secrets.enc"), environment.masterKey);
   const service = new PlaudMirrorService(environment, store, secrets, {
-    plaudFetchImpl: async (input) => {
+    downloadHostSuffixes: [".example.com"],
+    plaudFetchImpl: adaptLegacyPlaudFixture(async (input) => {
       const url = String(input);
       if (url.endsWith("/user/me")) {
         return createJsonResponse({ status: 0, data: { uid: "user-1" } });
@@ -985,7 +994,7 @@ test("PlaudMirrorService previewBackfillCandidates annotates each recording with
         });
       }
       throw new Error(`Unexpected Plaud fetch: ${url}`);
-    },
+    }),
   });
 
   await service.initialize();
@@ -1047,14 +1056,12 @@ test("PlaudMirrorService previewBackfillCandidates annotates each recording with
   assert.equal(repairedPreview.missing, 2, "preview treats a missing physical artifact as downloadable");
   assert.equal(repairedPreview.recordings.find((r) => r.id === "rec-middle")?.state, "missing");
 
-  // Serial filter narrows to 2 of 3 (rec-newest + rec-oldest, both PLAUD-A).
-  const serialPreview = await service.previewBackfillCandidates({
-    serialNumber: "PLAUD-A",
-    previewLimit: 200,
-  });
-  assert.equal(serialPreview.matched, 2);
-  assert.equal(serialPreview.missing, 1, "rec-oldest is dismissed, only rec-newest is missing");
-  assert.ok(serialPreview.recordings.every((r) => r.serialNumber === "PLAUD-A"));
+  // The Plaud 4.0 listing has no device serial: a device filter is refused
+  // explicitly instead of silently matching nothing.
+  await assert.rejects(
+    service.previewBackfillCandidates({ serialNumber: "PLAUD-A", previewLimit: 200 }),
+    (error: Error & { statusCode?: number }) => error.statusCode === 400,
+  );
 
   // previewLimit caps the response array but `matched` stays truthful.
   const capped = await service.previewBackfillCandidates({ previewLimit: 1 });
@@ -1080,7 +1087,8 @@ test("PlaudMirrorService refreshes the device catalog during a sync and exposes 
   const deviceListCalls: string[] = [];
   const service = new PlaudMirrorService(environment, store, secrets, {
     scheduler: sched.scheduler,
-    plaudFetchImpl: async (input) => {
+    downloadHostSuffixes: [".example.com"],
+    plaudFetchImpl: adaptLegacyPlaudFixture(async (input) => {
       const url = String(input);
       if (url.endsWith("/user/me")) {
         return createJsonResponse({ status: 0, data: { uid: "user-1" } });
@@ -1099,7 +1107,7 @@ test("PlaudMirrorService refreshes the device catalog during a sync and exposes 
         return createJsonResponse({ status: 0, data_file_total: 0, data_file_list: [] });
       }
       throw new Error(`Unexpected Plaud fetch: ${url}`);
-    },
+    }),
   });
 
   await service.initialize();
@@ -1141,7 +1149,8 @@ test("PlaudMirrorService sync completes even when /device/list fails", async () 
 
   const service = new PlaudMirrorService(environment, store, secrets, {
     scheduler: sched.scheduler,
-    plaudFetchImpl: async (input) => {
+    downloadHostSuffixes: [".example.com"],
+    plaudFetchImpl: adaptLegacyPlaudFixture(async (input) => {
       const url = String(input);
       if (url.endsWith("/user/me")) {
         return createJsonResponse({ status: 0, data: { uid: "user-1" } });
@@ -1155,7 +1164,7 @@ test("PlaudMirrorService sync completes even when /device/list fails", async () 
         return createJsonResponse({ status: 0, data_file_total: 0, data_file_list: [] });
       }
       throw new Error(`Unexpected Plaud fetch: ${url}`);
-    },
+    }),
   });
 
   await service.initialize();
@@ -1299,7 +1308,8 @@ test("PlaudMirrorService restoreRecording re-downloads the audio and clears the 
   });
   const secrets = new SecretStore(join(environment.dataDir, "secrets.enc"), environment.masterKey);
   const service = new PlaudMirrorService(environment, store, secrets, {
-    plaudFetchImpl: async (input) => {
+    downloadHostSuffixes: [".example.com"],
+    plaudFetchImpl: adaptLegacyPlaudFixture(async (input) => {
       const url = String(input);
       if (url.endsWith("/user/me")) {
         return createJsonResponse({ status: 0, data: { uid: "user-1" } });
@@ -1323,7 +1333,7 @@ test("PlaudMirrorService restoreRecording re-downloads the audio and clears the 
         });
       }
       throw new Error(`Unexpected Plaud fetch: ${url}`);
-    },
+    }),
     artifactFetchImpl: async () => new Response("restored-bytes", {
       status: 200,
       headers: { "content-type": "audio/mpeg" },
@@ -1408,7 +1418,10 @@ test("PlaudMirrorService restoreRecording without a token clears the flag but su
   service.close();
 });
 
-test("PlaudMirrorService permanently deletes only a dismissed recording and keeps an audit tombstone", async () => {
+// Retired with the legacy Plaud delete API (Plaud 4.0 migration, 2026-12-01):
+// upstream deletion now answers 501 before any operation state. Kept for the
+// day a 4.0 delete path is implemented.
+test.skip("PlaudMirrorService permanently deletes only a dismissed recording and keeps an audit tombstone", async () => {
   const root = await mkdtemp(join(tmpdir(), "plaud-mirror-service-upstream-delete-"));
   const environment = createEnvironment(root);
   const store = new RuntimeStore({
@@ -1420,7 +1433,8 @@ test("PlaudMirrorService permanently deletes only a dismissed recording and keep
   const secrets = new SecretStore(join(environment.dataDir, "secrets.enc"), environment.masterKey);
   const mutationCalls: Array<{ url: string; method: string; body: string }> = [];
   const service = new PlaudMirrorService(environment, store, secrets, {
-    plaudFetchImpl: async (input, init) => {
+    downloadHostSuffixes: [".example.com"],
+    plaudFetchImpl: adaptLegacyPlaudFixture(async (input, init) => {
       const url = String(input);
       if (url.endsWith("/user/me")) {
         return createJsonResponse({ status: 0, data: { uid: "user-1" } });
@@ -1448,7 +1462,7 @@ test("PlaudMirrorService permanently deletes only a dismissed recording and keep
         return new Response(null, { status: 204 });
       }
       throw new Error(`Unexpected Plaud fetch: ${url}`);
-    },
+    }),
   });
   await service.initialize();
   await service.saveAccessToken({ accessToken: "token-value" });
@@ -1505,7 +1519,10 @@ test("PlaudMirrorService permanently deletes only a dismissed recording and keep
   service.close();
 });
 
-test("PlaudMirrorService does not create a deletion operation when authentication fails before Plaud mutation", async () => {
+// Retired with the legacy Plaud delete API (Plaud 4.0 migration, 2026-12-01):
+// upstream deletion now answers 501 before any operation state. Kept for the
+// day a 4.0 delete path is implemented.
+test.skip("PlaudMirrorService does not create a deletion operation when authentication fails before Plaud mutation", async () => {
   const root = await mkdtemp(join(tmpdir(), "plaud-mirror-service-upstream-delete-no-auth-"));
   const environment = createEnvironment(root);
   const store = new RuntimeStore({
@@ -1544,7 +1561,10 @@ test("PlaudMirrorService does not create a deletion operation when authenticatio
   service.close();
 });
 
-test("PlaudMirrorService serializes concurrent upstream deletion for one recording", async () => {
+// Retired with the legacy Plaud delete API (Plaud 4.0 migration, 2026-12-01):
+// upstream deletion now answers 501 before any operation state. Kept for the
+// day a 4.0 delete path is implemented.
+test.skip("PlaudMirrorService serializes concurrent upstream deletion for one recording", async () => {
   const root = await mkdtemp(join(tmpdir(), "plaud-mirror-service-upstream-delete-concurrent-"));
   const environment = createEnvironment(root);
   const store = new RuntimeStore({
@@ -1562,7 +1582,8 @@ test("PlaudMirrorService serializes concurrent upstream deletion for one recordi
   let trashCalls = 0;
   let deleteCalls = 0;
   const service = new PlaudMirrorService(environment, store, secrets, {
-    plaudFetchImpl: async (input) => {
+    downloadHostSuffixes: [".example.com"],
+    plaudFetchImpl: adaptLegacyPlaudFixture(async (input) => {
       const url = String(input);
       if (url.endsWith("/user/me")) {
         return createJsonResponse({ status: 0, data: { uid: "user-1" } });
@@ -1594,7 +1615,7 @@ test("PlaudMirrorService serializes concurrent upstream deletion for one recordi
         return new Response(null, { status: 204 });
       }
       throw new Error(`Unexpected Plaud fetch: ${url}`);
-    },
+    }),
   });
   await service.initialize();
   await service.saveAccessToken({ accessToken: "token-value" });
@@ -1633,7 +1654,10 @@ test("PlaudMirrorService serializes concurrent upstream deletion for one recordi
   service.close();
 });
 
-test("PlaudMirrorService reconciles upstream absence after any durable deletion intent", async () => {
+// Retired with the legacy Plaud delete API (Plaud 4.0 migration, 2026-12-01):
+// upstream deletion now answers 501 before any operation state. Kept for the
+// day a 4.0 delete path is implemented.
+test.skip("PlaudMirrorService reconciles upstream absence after any durable deletion intent", async () => {
   const root = await mkdtemp(join(tmpdir(), "plaud-mirror-service-upstream-delete-absent-"));
   const environment = createEnvironment(root);
   const store = new RuntimeStore({
@@ -1645,7 +1669,8 @@ test("PlaudMirrorService reconciles upstream absence after any durable deletion 
   const secrets = new SecretStore(join(environment.dataDir, "secrets.enc"), environment.masterKey);
   let mutationCalls = 0;
   const service = new PlaudMirrorService(environment, store, secrets, {
-    plaudFetchImpl: async (input) => {
+    downloadHostSuffixes: [".example.com"],
+    plaudFetchImpl: adaptLegacyPlaudFixture(async (input) => {
       const url = String(input);
       if (url.endsWith("/user/me")) {
         return createJsonResponse({ status: 0, data: { uid: "user-1" } });
@@ -1655,7 +1680,7 @@ test("PlaudMirrorService reconciles upstream absence after any durable deletion 
       }
       mutationCalls += 1;
       return new Response(null, { status: 204 });
-    },
+    }),
   });
   await service.initialize();
   await service.saveAccessToken({ accessToken: "token-value" });
@@ -1686,7 +1711,10 @@ test("PlaudMirrorService reconciles upstream absence after any durable deletion 
   service.close();
 });
 
-test("PlaudMirrorService retries from an already-trashed recording after an uncertain delete", async () => {
+// Retired with the legacy Plaud delete API (Plaud 4.0 migration, 2026-12-01):
+// upstream deletion now answers 501 before any operation state. Kept for the
+// day a 4.0 delete path is implemented.
+test.skip("PlaudMirrorService retries from an already-trashed recording after an uncertain delete", async () => {
   const root = await mkdtemp(join(tmpdir(), "plaud-mirror-service-upstream-delete-retry-"));
   const environment = createEnvironment(root);
   const store = new RuntimeStore({
@@ -1700,7 +1728,8 @@ test("PlaudMirrorService retries from an already-trashed recording after an unce
   let deleteCalls = 0;
   let trashCalls = 0;
   const service = new PlaudMirrorService(environment, store, secrets, {
-    plaudFetchImpl: async (input) => {
+    downloadHostSuffixes: [".example.com"],
+    plaudFetchImpl: adaptLegacyPlaudFixture(async (input) => {
       const url = String(input);
       if (url.endsWith("/user/me")) {
         return createJsonResponse({ status: 0, data: { uid: "user-1" } });
@@ -1731,7 +1760,7 @@ test("PlaudMirrorService retries from an already-trashed recording after an unce
           : new Response(null, { status: 204 });
       }
       throw new Error(`Unexpected Plaud fetch: ${url}`);
-    },
+    }),
   });
   await service.initialize();
   await service.saveAccessToken({ accessToken: "token-value" });
@@ -1772,7 +1801,10 @@ test("PlaudMirrorService retries from an already-trashed recording after an unce
   service.close();
 });
 
-test("PlaudMirrorService reconciles a lost delete response after local confirmation fails", async () => {
+// Retired with the legacy Plaud delete API (Plaud 4.0 migration, 2026-12-01):
+// upstream deletion now answers 501 before any operation state. Kept for the
+// day a 4.0 delete path is implemented.
+test.skip("PlaudMirrorService reconciles a lost delete response after local confirmation fails", async () => {
   const root = await mkdtemp(join(tmpdir(), "plaud-mirror-service-upstream-delete-reconcile-"));
   const environment = createEnvironment(root);
   const store = new RuntimeStore({
@@ -1785,7 +1817,8 @@ test("PlaudMirrorService reconciles a lost delete response after local confirmat
   let remotelyDeleted = false;
   let deleteCalls = 0;
   const service = new PlaudMirrorService(environment, store, secrets, {
-    plaudFetchImpl: async (input) => {
+    downloadHostSuffixes: [".example.com"],
+    plaudFetchImpl: adaptLegacyPlaudFixture(async (input) => {
       const url = String(input);
       if (url.endsWith("/user/me")) {
         return createJsonResponse({ status: 0, data: { uid: "user-1" } });
@@ -1812,7 +1845,7 @@ test("PlaudMirrorService reconciles a lost delete response after local confirmat
         return new Response(null, { status: 204 });
       }
       throw new Error(`Unexpected Plaud fetch: ${url}`);
-    },
+    }),
   });
   await service.initialize();
   await service.saveAccessToken({ accessToken: "token-value" });
@@ -1861,7 +1894,10 @@ test("PlaudMirrorService reconciles a lost delete response after local confirmat
   service.close();
 });
 
-test("PlaudMirrorService rejects upstream deletion before local dismissal", async () => {
+// Retired with the legacy Plaud delete API (Plaud 4.0 migration, 2026-12-01):
+// upstream deletion now answers 501 before any operation state. Kept for the
+// day a 4.0 delete path is implemented.
+test.skip("PlaudMirrorService rejects upstream deletion before local dismissal", async () => {
   const root = await mkdtemp(join(tmpdir(), "plaud-mirror-service-upstream-delete-guard-"));
   const environment = createEnvironment(root);
   const store = new RuntimeStore({
@@ -2121,12 +2157,13 @@ test("PlaudMirrorService.saveAccessToken normalizes a messy paste (quotes + bear
   const secrets = new SecretStore(join(environment.dataDir, "secrets.enc"), environment.masterKey);
   let sentAuthHeader: string | null = null;
   const service = new PlaudMirrorService(environment, store, secrets, {
-    plaudFetchImpl: async (input, init) => {
+    downloadHostSuffixes: [".example.com"],
+    plaudFetchImpl: adaptLegacyPlaudFixture(async (input, init) => {
       assert.match(String(input), /\/user\/me$/);
       const headers = new Headers(init?.headers);
       sentAuthHeader = headers.get("authorization");
       return createJsonResponse({ status: 0, data: { uid: "user-1" } });
-    },
+    }),
   });
   await service.initialize();
 
@@ -2185,10 +2222,11 @@ test("saveAccessToken rejects masked token bullets before building the Authoriza
   const secrets = new SecretStore(join(environment.dataDir, "secrets.enc"), environment.masterKey);
   let plaudFetchCalls = 0;
   const service = new PlaudMirrorService(environment, store, secrets, {
-    plaudFetchImpl: async () => {
+    downloadHostSuffixes: [".example.com"],
+    plaudFetchImpl: adaptLegacyPlaudFixture(async () => {
       plaudFetchCalls += 1;
       return createJsonResponse({ status: 0, data: { uid: "user-1" } });
-    },
+    }),
   });
   await service.initialize();
 
@@ -2203,4 +2241,167 @@ test("saveAccessToken rejects masked token bullets before building the Authoriza
   assert.equal(plaudFetchCalls, 0, "masked token must be rejected before any Plaud request is built");
 
   service.close();
+});
+
+test("PlaudMirrorService refuses upstream deletion after the Plaud 4.0 migration without recording an operation", async () => {
+  const root = await mkdtemp(join(tmpdir(), "plaud-mirror-delete-501-"));
+  const environment = createEnvironment(root);
+  const store = new RuntimeStore({
+    dbPath: join(environment.dataDir, "app.db"),
+    dataDir: environment.dataDir,
+    recordingsDir: environment.recordingsDir,
+    defaultSyncLimit: environment.defaultSyncLimit,
+  });
+  const secrets = new SecretStore(join(environment.dataDir, "secrets.enc"), environment.masterKey);
+  let plaudCalls = 0;
+  const service = new PlaudMirrorService(environment, store, secrets, {
+    plaudFetchImpl: async () => {
+      plaudCalls += 1;
+      return createJsonResponse({ status: 0, data: {} });
+    },
+  });
+  await service.initialize();
+
+  try {
+    await assert.rejects(
+      service.permanentlyDeleteRecordingFromPlaud("rec-1"),
+      (error: Error & { statusCode?: number }) => error.statusCode === 501,
+    );
+    assert.equal(plaudCalls, 0);
+    assert.equal(store.getUpstreamDeletionOperation("rec-1"), null);
+  } finally {
+    await service.shutdown();
+    store.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+// First sync after the Plaud 4.0 migration, against native 4.0 wire shapes:
+// pre-migration recordings (`of_<legacyId>`) already on disk must not be
+// downloaded again, a dismissed one stays dismissed, and a new `f_` recording
+// is the only download.
+test("PlaudMirrorService first Plaud 4.0 sync downloads only genuinely new recordings", async () => {
+  const root = await mkdtemp(join(tmpdir(), "plaud-mirror-v4-first-sync-"));
+  const environment = createEnvironment(root);
+  const store = new RuntimeStore({
+    dbPath: join(environment.dataDir, "app.db"),
+    dataDir: environment.dataDir,
+    recordingsDir: environment.recordingsDir,
+    defaultSyncLimit: environment.defaultSyncLimit,
+  });
+  const secrets = new SecretStore(join(environment.dataDir, "secrets.enc"), environment.masterKey);
+  const sched = createDeterministicScheduler();
+  const legacyId = "0123456789abcdef0123456789abcdef";
+  const dismissedId = "fedcba9876543210fedcba9876543210";
+  const newId = "f_0newrecording";
+  const unmirroredLegacyId = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+  const requested: string[] = [];
+  const downloaded: string[] = [];
+  const service = new PlaudMirrorService(environment, store, secrets, {
+    scheduler: sched.scheduler,
+    downloadHostSuffixes: [".example.com"],
+    plaudFetchImpl: async (input, init) => {
+      const url = new URL(String(input));
+      requested.push(`${init?.method ?? "GET"} ${url.pathname}`);
+      if (url.pathname === "/user/me") {
+        return createJsonResponse({ status: 0, data: { uid: "user-1" } });
+      }
+      if (url.pathname === "/device/list") {
+        return createJsonResponse({ status: 0, data_devices: [] });
+      }
+      if (url.pathname === "/file-app/v4/recordings/all") {
+        return createJsonResponse({
+          status: 0,
+          data: {
+            items: [
+              { file_id: newId, name: "New meeting", duration_ms: 5000, created_at_show_ms: 1764000000000, status: 1 },
+              { file_id: `of_${legacyId}`, name: "Old meeting", duration_ms: 3000, created_at_show_ms: 1763000000000, status: 1 },
+              { file_id: `of_${dismissedId}`, name: "Dismissed", duration_ms: 1000, created_at_show_ms: 1762000000000, status: 1 },
+              { file_id: `of_${unmirroredLegacyId}`, name: "Recorded before the outage", duration_ms: 2000, created_at_show_ms: 1763500000000, status: 1 },
+            ],
+            next_cursor: "",
+          },
+        });
+      }
+      if (url.pathname === `/file-app/v4/files/detail/${newId}`) {
+        return createJsonResponse({
+          status: 0,
+          data: {
+            meta: { file_id: newId, duration: 5000, start_time: 1764000000000, serial_number: "PLAUD-NEW" },
+            objects: [{ object_type: "AUDIO", content_url: "https://storage.example.com/new.opus", object_size: 5, mime_type: "audio/opus" }],
+          },
+        });
+      }
+      if (url.pathname === `/file-app/v4/files/detail/of_${unmirroredLegacyId}`) {
+        return createJsonResponse({
+          status: 0,
+          data: {
+            meta: { file_id: `of_${unmirroredLegacyId}`, duration: 2000, start_time: 1763500000000, serial_number: "PLAUD-OLD" },
+            objects: [
+              { object_type: "AUDIO_TRANSCODED", content_url: "https://storage.example.com/old.opus", object_size: 0 },
+              { object_type: "AUDIO", content_url: "https://storage.example.com/old.mp3", object_size: 5, mime_type: "audio/mpeg" },
+            ],
+          },
+        });
+      }
+      throw new Error(`Unexpected Plaud fetch: ${url.pathname}`);
+    },
+    artifactFetchImpl: async (input) => {
+      downloaded.push(String(input));
+      return new Response("hello", { status: 200, headers: { "content-type": String(input).endsWith(".mp3") ? "audio/mpeg" : "audio/opus" } });
+    },
+  });
+
+  try {
+    await service.initialize();
+    await service.saveAccessToken({ accessToken: "token-value" });
+    await mkdir(join(environment.recordingsDir, legacyId), { recursive: true });
+    await writeFile(join(environment.recordingsDir, legacyId, "audio.mp3"), Buffer.alloc(7));
+    store.upsertRecording({
+      id: legacyId, title: "Old meeting", createdAt: "2025-11-13T00:00:00.000Z", durationSeconds: 3,
+      serialNumber: "PLAUD-OLD", scene: 4, localPath: join(environment.recordingsDir, legacyId, "audio.mp3"),
+      contentType: "audio/mpeg", bytesWritten: 7, mirroredAt: "2025-11-13T00:01:00.000Z",
+      lastWebhookStatus: "skipped", lastWebhookAttemptAt: null, dismissed: false, dismissedAt: null, sequenceNumber: 2,
+    });
+    store.upsertRecording({
+      id: dismissedId, title: "Dismissed", createdAt: "2025-11-01T00:00:00.000Z", durationSeconds: 1,
+      serialNumber: "PLAUD-OLD", scene: null, localPath: null, contentType: null, bytesWritten: 0, mirroredAt: null,
+      lastWebhookStatus: null, lastWebhookAttemptAt: null, dismissed: true, dismissedAt: "2025-11-02T00:00:00.000Z", sequenceNumber: 1,
+    });
+
+    const { id } = await service.runSync({ limit: 100 });
+    await sched.settled();
+    const run = store.getSyncRun(id);
+
+    assert.equal(run?.status, "completed");
+    assert.equal(run?.plaudTotal, 4);
+    assert.equal(run?.downloaded, 2);
+    assert.deepEqual(downloaded.sort(), ["https://storage.example.com/new.opus", "https://storage.example.com/old.mp3"]);
+    const recovered = store.getRecording(unmirroredLegacyId);
+    assert.ok(recovered?.localPath?.endsWith(join(unmirroredLegacyId, "audio.mp3")), "an of_ recording is stored under its unprefixed legacy id");
+    assert.equal(store.getRecording(`of_${unmirroredLegacyId}`), null);
+    assert.ok(!requested.some((call) => call.includes(legacyId)), "the mirrored legacy recording is not re-fetched");
+    assert.ok(!requested.some((call) => call.startsWith("GET /file/")), "no legacy endpoint is called");
+    const fresh = store.getRecording(newId);
+    assert.equal(fresh?.serialNumber, "PLAUD-NEW");
+    assert.equal(fresh?.bytesWritten, 5);
+    assert.ok(fresh?.localPath?.endsWith(join(newId, "audio.opus")));
+    const old = store.getRecording(legacyId);
+    assert.equal(old?.serialNumber, "PLAUD-OLD", "known metadata is preserved");
+    assert.equal(old?.scene, 4);
+    assert.equal(old?.bytesWritten, 7);
+    assert.equal(store.getRecording(dismissedId)?.dismissed, true);
+    assert.equal((await service.getHealth()).coverage.remoteTotal, 4);
+
+    // A second sync downloads nothing.
+    downloaded.length = 0;
+    const second = await service.runSync({ limit: 100 });
+    await sched.settled();
+    assert.equal(store.getSyncRun(second.id)?.downloaded, 0);
+    assert.deepEqual(downloaded, []);
+  } finally {
+    service.close();
+    store.close();
+    await rm(root, { recursive: true, force: true });
+  }
 });

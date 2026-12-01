@@ -103,29 +103,27 @@ test("PlaudClient sends Plaud Web browser-aligned headers", async () => {
   assert.equal(headers.get("sec-fetch-site"), "same-site");
 });
 
-test("listEverything paginates until the final page arrives partial and reports the real total", async () => {
-  const makePage = (count: number, offset: number): unknown => ({
-    status: 0,
-    data_file_total: count,
-    data_file_list: Array.from({ length: count }, (_, index) => ({
-      id: `rec-${offset + index + 1}`,
-      filename: "audio",
-      filesize: 100,
-      start_time: 1713780000000,
-      end_time: 1713780300000,
-      duration: 100,
-      edit_time: 1713780310000,
-      is_trash: false,
-      is_trans: true,
-      is_summary: false,
-      serial_number: "PLAUD-1",
-    })),
-  });
+function v4Item(fileId: string, createdAt = 1713780000000) {
+  return {
+    file_id: fileId,
+    name: `${fileId} title`,
+    duration_ms: 1000,
+    created_at_show_ms: createdAt,
+    updated_at_show_ms: createdAt + 10,
+    version_ms: createdAt + 10,
+    status: 1,
+  };
+}
 
+function v4Page(items: unknown[], nextCursor = "") {
+  return { status: 0, data: { items, next_cursor: nextCursor } };
+}
+
+test("listEverything follows Plaud 4.0 cursors and keeps legacy ids for of_ files", async () => {
   const calls: string[] = [];
   const responses = [
-    createJsonResponse(makePage(500, 0)),
-    createJsonResponse(makePage(53, 500)),
+    createJsonResponse(v4Page([v4Item("f_0new1"), v4Item("of_legacy1")], "c2")),
+    createJsonResponse(v4Page([v4Item("of_legacy2")], "")),
   ];
   const client = new PlaudClient({
     accessToken: "token",
@@ -139,46 +137,161 @@ test("listEverything paginates until the final page arrives partial and reports 
     },
   });
 
-  const { recordings, total } = await client.listEverything(500);
-  assert.equal(recordings.length, 553);
-  assert.equal(total, 553);
-  assert.equal(calls.length, 2, "should stop as soon as a page arrives shorter than pageSize");
-  assert.ok(calls[0]?.includes("skip=0"));
-  assert.ok(calls[1]?.includes("skip=500"));
+  const { recordings, total } = await client.listEverything(2);
+  assert.equal(total, 3);
+  assert.deepEqual(recordings.map((recording) => recording.id), ["f_0new1", "legacy1", "legacy2"]);
+  assert.equal(recordings[0]?.filename, "f_0new1 title");
+  assert.equal(recordings[0]?.start_time, 1713780000000);
+  assert.equal(recordings[0]?.duration, 1000);
+  assert.equal(calls.length, 2);
+  assert.ok(calls[0]?.includes("/file-app/v4/recordings/all?page_size=2"));
+  assert.ok(!calls[0]?.includes("cursor="));
+  assert.ok(calls[1]?.includes("cursor=c2"));
 });
 
-test("listEverything rejects a repeated full page instead of looping forever", async () => {
-  const page = {
-    status: 0,
-    data_file_total: 2,
-    data_file_list: [remoteRecording("rec-1"), remoteRecording("rec-2")],
-  };
+test("listEverything rejects a repeated cursor instead of looping forever", async () => {
   const client = new PlaudClient({
     accessToken: "token",
-    fetchImpl: async () => createJsonResponse(page),
+    fetchImpl: async () => createJsonResponse(v4Page([v4Item(`f_${Math.random().toString(36).slice(2)}`)], "same")),
   });
 
-  await assert.rejects(
-    () => client.listEverything(2),
-    /repeated a page at skip=2/,
-  );
+  await assert.rejects(() => client.listEverything(1), /repeated a cursor/);
+});
+
+test("listEverything rejects a recording repeated across pages", async () => {
+  let page = 0;
+  const client = new PlaudClient({
+    accessToken: "token",
+    fetchImpl: async () => createJsonResponse(v4Page([v4Item("of_dup")], `c${++page}`)),
+  });
+
+  await assert.rejects(() => client.listEverything(1), /repeated recording dup/);
 });
 
 test("listEverything enforces a configurable page ceiling", async () => {
   let page = 0;
   const client = new PlaudClient({
     accessToken: "token",
-    fetchImpl: async () => createJsonResponse({
-      status: 0,
-      data_file_total: 1,
-      data_file_list: [remoteRecording(`rec-${++page}`)],
-    }),
+    fetchImpl: async () => {
+      page += 1;
+      return createJsonResponse(v4Page([v4Item(`f_${page}`)], `c${page}`));
+    },
   });
 
-  await assert.rejects(
-    () => client.listEverything(1, 2),
-    /exceeded 2 pages \(2 recordings\)/,
-  );
+  await assert.rejects(() => client.listEverything(1, 2), /exceeded 2 pages \(2 recordings\)/);
+});
+
+test("listEverything fails when the 4.0 listing lacks its item list", async () => {
+  const client = new PlaudClient({
+    accessToken: "token",
+    fetchImpl: async () => createJsonResponse({ status: 0, data: {} }),
+  });
+
+  await assert.rejects(() => client.listEverything());
+});
+
+test("a migrated-account envelope is an error, never an empty listing", async () => {
+  const client = new PlaudClient({
+    accessToken: "token",
+    fetchImpl: async () => createJsonResponse({ status: -1800907, msg: "Account migrated to 4.0. Please update and reinitialize." }),
+  });
+
+  await assert.rejects(() => client.listEverything(), (error: Error) => error.name === "PlaudAccountMigratedError");
+  await assert.rejects(() => client.listRecordings(), (error: Error) => error.name === "PlaudAccountMigratedError");
+});
+
+test("any non-zero or missing application status fails the request", async () => {
+  for (const payload of [{ status: -1, msg: "nope" }, { status: "7" }, { data: { items: [] } }]) {
+    const client = new PlaudClient({ accessToken: "token", fetchImpl: async () => createJsonResponse(payload) });
+    await assert.rejects(() => client.listEverything(), PlaudApiError);
+  }
+});
+
+test("listEverything refuses an unsafe file id shape", async () => {
+  const client = new PlaudClient({
+    accessToken: "token",
+    fetchImpl: async () => createJsonResponse(v4Page([v4Item("of_../escape")])),
+  });
+
+  await assert.rejects(() => client.listEverything(), /unknown recording id shape/);
+});
+
+function v4Detail(objects: unknown[], fileId = "of_legacy1") {
+  return {
+    status: 0,
+    data: {
+      meta: { file_id: fileId, duration: 4000, start_time: 1713780000000, serial_number: "PLAUD-1", size_bytes: 99 },
+      objects,
+    },
+  };
+}
+
+test("resolveAudioDownload prefers the ready original audio and reports its size", async () => {
+  const calls: string[] = [];
+  const client = new PlaudClient({
+    accessToken: "token",
+    downloadHostSuffixes: [".example"],
+    fetchImpl: async (input) => {
+      calls.push(String(input));
+      return createJsonResponse(v4Detail([
+        { object_type: "AUDIO_TRANSCODED", content_url: "https://s3.example/t.opus", object_size: 50, mime_type: "audio/opus" },
+        { object_type: "AUDIO", content_url: "https://s3.example/o.mp3", object_size: 99, mime_type: "audio/mpeg" },
+      ]));
+    },
+  });
+
+  const download = await client.resolveAudioDownload("legacy1");
+  assert.equal(download.url, "https://s3.example/o.mp3");
+  assert.equal(download.expectedBytes, 99);
+  assert.equal(download.mimeType, "audio/mpeg");
+  assert.ok(calls[0]?.endsWith("/file-app/v4/files/detail/of_legacy1"));
+});
+
+test("resolveAudioDownload skips an unready original and resolves the transcoded copy by content id", async () => {
+  const calls: Array<{ url: string; body: string }> = [];
+  const client = new PlaudClient({
+    accessToken: "token",
+    downloadHostSuffixes: [".example"],
+    fetchImpl: async (input, init) => {
+      calls.push({ url: String(input), body: String(init?.body ?? "") });
+      if (String(input).includes("/files/detail/")) {
+        return createJsonResponse(v4Detail([
+          { object_type: "AUDIO", content_id: "c-orig", object_size: 0 },
+          { object_type: "AUDIO_TRANSCODED", content_id: "c-trans", object_size: 42 },
+        ], "f_0abc"));
+      }
+      return createJsonResponse({ status: 0, data: { url_map: { "c-trans": "https://s3.example/t.opus" } } });
+    },
+  });
+
+  const download = await client.resolveAudioDownload("f_0abc");
+  assert.equal(download.url, "https://s3.example/t.opus");
+  assert.equal(download.expectedBytes, 42);
+  assert.ok(calls[0]?.url.endsWith("/file-app/v4/files/detail/f_0abc"));
+  assert.ok(calls[1]?.url.endsWith("/file-app/v4/files/content/url"));
+  assert.deepEqual(JSON.parse(calls[1]!.body), { content_ids: ["c-trans"] });
+});
+
+test("resolveAudioDownload fails when no audio object is ready", async () => {
+  const client = new PlaudClient({
+    accessToken: "token",
+    fetchImpl: async () => createJsonResponse(v4Detail([{ object_type: "AUDIO", object_size: 0 }, { object_type: "TRANSCRIPT", object_size: 5 }])),
+  });
+
+  await assert.rejects(() => client.resolveAudioDownload("legacy1"), /no downloadable audio/);
+});
+
+test("getFileDetail maps the 4.0 detail onto the stored detail shape", async () => {
+  const client = new PlaudClient({
+    accessToken: "token",
+    fetchImpl: async () => createJsonResponse(v4Detail([{ object_type: "AUDIO", object_size: 99, content_id: "c1" }])),
+  });
+
+  const detail = await client.getFileDetail("legacy1");
+  assert.equal(detail.file_id, "legacy1");
+  assert.equal(detail.duration, 4000);
+  assert.equal(detail.serial_number, "PLAUD-1");
+  assert.equal(detail.is_trash, false);
 });
 
 test("PlaudClient retries with a regional host when Plaud requests it", async () => {
@@ -446,4 +559,127 @@ test("PlaudClient aborts a hung request after requestTimeoutMs", async () => {
   } finally {
     clearTimeout(keepAlive);
   }
+});
+
+test("the 4.0 id mapping is a bijection and rejects ambiguous or unknown shapes", async () => {
+  for (const fileId of ["of_f_0abc", "of_of_x", "x_123", "f_", "of_", "of_a_b"]) {
+    const client = new PlaudClient({ accessToken: "token", fetchImpl: async () => createJsonResponse(v4Page([v4Item(fileId)])) });
+    await assert.rejects(() => client.listEverything(), /unknown recording id shape/, fileId);
+  }
+  const client = new PlaudClient({ accessToken: "token", fetchImpl: async () => createJsonResponse(v4Detail([], "of_x")) });
+  await assert.rejects(() => client.getFileDetail("of_x"), /unsafe recording id/);
+});
+
+test("an omitted cursor or an empty page pointing onward fails the listing", async () => {
+  const omitted = new PlaudClient({
+    accessToken: "token",
+    fetchImpl: async () => createJsonResponse({ status: 0, data: { items: [v4Item("f_1")] } }),
+  });
+  await assert.rejects(() => omitted.listEverything(), /omitted next_cursor/);
+
+  const empty = new PlaudClient({
+    accessToken: "token",
+    fetchImpl: async () => createJsonResponse(v4Page([], "more")),
+  });
+  await assert.rejects(() => empty.listEverything(), /empty page with a continuation cursor/);
+
+  const terminalNull = new PlaudClient({
+    accessToken: "token",
+    fetchImpl: async () => createJsonResponse({ status: 0, data: { items: [v4Item("f_1")], next_cursor: null } }),
+  });
+  assert.equal((await terminalNull.listEverything()).total, 1);
+});
+
+test("a detail for a different file is refused for metadata and audio", async () => {
+  const client = new PlaudClient({
+    accessToken: "token",
+    downloadHostSuffixes: [".example"],
+    fetchImpl: async () => createJsonResponse(v4Detail([{ object_type: "AUDIO", content_url: "https://s3.example/o.mp3", object_size: 9 }], "of_legacy1")),
+  });
+
+  await assert.rejects(() => client.resolveAudioDownload("f_0abc"), /different file/);
+  await assert.rejects(() => client.getFileDetail("f_0abc"), /different file/);
+});
+
+test("signed download URLs must be HTTPS on an allowed storage host", async () => {
+  for (const url of ["http://bucket.s3.amazonaws.com/a.mp3", "https://evil.example.net/a.mp3", "https://169.254.169.254/latest"]) {
+    const client = new PlaudClient({
+      accessToken: "token",
+      fetchImpl: async () => createJsonResponse(v4Detail([{ object_type: "AUDIO", content_url: url, object_size: 9 }])),
+    });
+    await assert.rejects(() => client.resolveAudioDownload("legacy1"), /not an allowed storage host/, url);
+  }
+  const allowed = new PlaudClient({
+    accessToken: "token",
+    fetchImpl: async () => createJsonResponse(v4Detail([{ object_type: "AUDIO", content_url: "https://euc1-prod-plaud-content-storage.s3-accelerate.amazonaws.com/a.mp3", object_size: 9 }])),
+  });
+  assert.match((await allowed.resolveAudioDownload("legacy1")).url, /amazonaws\.com/);
+});
+
+test("errors from 4.0 file endpoints never retain the response body", async () => {
+  const client = new PlaudClient({
+    accessToken: "token",
+    fetchImpl: async () => createJsonResponse({ status: 9, data: { url_map: { c: "https://signed.example/secret" } } }),
+  });
+  await assert.rejects(
+    () => client.resolveAudioDownload("legacy1"),
+    (error: PlaudApiError) => error instanceof PlaudApiError && error.bodySnippet === "",
+  );
+});
+
+test("HTTP errors and non-JSON bodies from 4.0 file endpoints are redacted too", async () => {
+  for (const response of [
+    new Response(JSON.stringify({ url: "https://signed.example/secret" }), { status: 403 }),
+    new Response("<html>https://signed.example/secret</html>", { status: 200 }),
+  ]) {
+    const client = new PlaudClient({ accessToken: "token", fetchImpl: async () => response });
+    await assert.rejects(
+      () => client.resolveAudioDownload("legacy1"),
+      (error: PlaudApiError) => error instanceof PlaudApiError && error.bodySnippet === "" && !error.message.includes("signed"),
+    );
+  }
+});
+
+test("an invalid declared audio size is refused", async () => {
+  const client = new PlaudClient({
+    accessToken: "token",
+    downloadHostSuffixes: [".example"],
+    fetchImpl: async () => createJsonResponse(v4Detail([{ object_type: "AUDIO", content_url: "https://s3.example/o.mp3", object_size: -5 }])),
+  });
+  await assert.rejects(() => client.resolveAudioDownload("legacy1"), /invalid audio size/);
+});
+
+test("download URLs with credentials, odd ports or a bare suffix host are refused", async () => {
+  for (const url of ["https://user:pw@bucket.s3.amazonaws.com/a", "https://bucket.s3.amazonaws.com:8443/a", "https://.amazonaws.com/a"]) {
+    const client = new PlaudClient({
+      accessToken: "token",
+      fetchImpl: async () => createJsonResponse(v4Detail([{ object_type: "AUDIO", content_url: url, object_size: 9 }])),
+    });
+    await assert.rejects(() => client.resolveAudioDownload("legacy1"), PlaudApiError, url);
+  }
+});
+
+test("a null url_map entry falls through to the next ready audio object", async () => {
+  const client = new PlaudClient({
+    accessToken: "token",
+    downloadHostSuffixes: [".example"],
+    fetchImpl: async (input, init) => {
+      if (String(input).includes("/files/detail/")) {
+        return createJsonResponse(v4Detail([
+          { object_type: "AUDIO", content_id: "c-orig", object_size: 9 },
+          { object_type: "AUDIO_TRANSCODED", content_id: "c-trans", object_size: 4 },
+        ]));
+      }
+      const ids = JSON.parse(String(init?.body)).content_ids as string[];
+      return createJsonResponse({ status: 0, data: { url_map: ids[0] === "c-orig" ? { "c-orig": null } : { "c-trans": "https://s3.example/t.opus" } } });
+    },
+  });
+  assert.equal((await client.resolveAudioDownload("legacy1")).url, "https://s3.example/t.opus");
+});
+
+test("a regional API base must be HTTPS on a Plaud host", () => {
+  assert.equal(normalizeApiBase("http://api-euc1.plaud.ai"), null);
+  assert.equal(normalizeApiBase("https://user:pw@api-euc1.plaud.ai"), null);
+  assert.equal(normalizeApiBase("api-euc1.plaud.ai"), "https://api-euc1.plaud.ai");
+  assert.equal(normalizeApiBase("https://api-euc1.plaud.ai/x"), "https://api-euc1.plaud.ai");
 });

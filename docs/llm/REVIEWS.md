@@ -1,3 +1,11 @@
+## 2026-12-01 - Plaud 4.0 migration repair (0.18.0, D-029)
+
+- Author: Claude Code `claude-opus-5-5`. Independent reviewers (different model families), material supplied inline, read-only:
+  - Codex CLI 0.171.0, model `gpt-6.2-astra` (from the Codex log). Round 1 GO-with-required-fixes (detail identity, bijective id mapping, strict cursor, zero-byte bodies, signed-URL allowlist/redaction, filter validation before run creation, stuck-run freshness); round 2 GO-with-required-fixes (HTTP 200 only, redaction on HTTP errors); round 3 NO-GO (HTML bodies, non-HTTPS regional base); round 4 NO-GO (stale other-format audio); round 5 NO-GO (concurrent same-recording downloads); round 6 GO. Every item fixed with a regression test.
+  - Antigravity CLI 1.5.20, requested `gemini-4-neon-xhigh` (model label in the CLI log; the JSON response does not name the model). Advisor before implementation; audit round 2 GO with optional items (applied: MIME fallback, URL userinfo/port/bare-suffix, nullable url_map, NaN freshness, redirect and 501 tests). Its round 1 did not run (empty prompt from a wrong working directory) and is not counted.
+- Validation: 227 node + 32 web tests pass, 8 retired upstream-deletion tests skipped with reason; DocKit validator PASS.
+- Scope: source GO for deployment. Production acceptance is recorded separately in the deployment receipt.
+
 
 ## 2026-10-01 - M0 operator acceptance receipt
 

@@ -4,6 +4,32 @@ All notable changes to Plaud Mirror are documented in this file.
 
 This project follows Semantic Versioning (SemVer): MAJOR.MINOR.PATCH.
 
+## [0.18.0] - 2026-12-01
+
+### Fixed
+
+- Sync works again for accounts migrated to Plaud 4.0 (D-029). Since
+  2026-11-26 every legacy `/file/...` endpoint answered `status -1800907` and
+  each run silently reported 0 recordings. Listing, detail and downloads now use
+  the 4.0 file API; pre-migration recordings keep their ids (`of_<id>`), new
+  `f_...` recordings are stored verbatim, and nothing already mirrored is
+  downloaded again.
+- Fail closed on Plaud's application envelope: any non-zero or missing status
+  is an error, never an empty result.
+
+### Added
+
+- Protocol status checks `upstream-inventory` (critical when Plaud lists 0
+  recordings while recordings are mirrored) and `sync-freshness` (no finished or
+  a stuck run), so this class of silent failure degrades monitoring.
+- Download safety: detail identity check, declared-size and non-empty body
+  verification, HTTPS storage-host allowlist without redirects.
+
+### Changed
+
+- Upstream permanent deletion answers 501 (legacy delete API retired by Plaud
+  4.0); device and scene filters answer 400 (absent from the 4.0 listing).
+
 ## [0.17.3] - 2026-12-01
 
 ### Changed

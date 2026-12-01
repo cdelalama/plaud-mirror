@@ -1330,3 +1330,50 @@ read-only discoverer of the owning project and Home Infra declarations.
 This decision narrows D-027's concurrency rule: two production-state writers
 remain forbidden. A separately isolated development runtime is explicitly
 permitted.
+
+## D-029 - Plaud 4.0 file API and fail-closed upstream envelopes
+
+**Status:** accepted by operator on 2026-12-01 ("haz todo lo que has dicho"),
+after the 2026-11-26..12-01 silent outage.
+
+### Context
+
+Plaud migrated the operator's account to Plaud 4.0. Every legacy `/file/...`
+endpoint (listing, detail, temp URL, trash, delete) answers HTTP 200 with
+`{status: -1800907, msg: "Account migrated to 4.0..."}`. The client parsed the
+listing with a permissive schema and never checked `status`, so each run
+"completed" with 0 recordings and the protocol status stayed `ok` for days.
+
+### Decision
+
+1. Every Plaud JSON response must carry application status 0. `-1800907`
+   raises `PlaudAccountMigratedError`; any other non-zero or missing status
+   raises `PlaudApiError`. Required fields are parsed strictly; an absent list
+   or cursor fails the run instead of reading as empty.
+2. Recording discovery uses the 4.0 cursor listing
+   `GET /file-app/v4/recordings/all`. Ids: `of_<legacyId>` maps to the existing
+   local id (no re-download of the 963 mirrored recordings); new `f_...` ids are
+   stored verbatim. Unsafe id shapes, repeated ids or cursors and the page
+   ceiling fail the run.
+3. Downloads use `GET /file-app/v4/files/detail/{fileId}` and, when needed,
+   `POST /file-app/v4/files/content/url`: original audio first, Plaud's
+   transcoded copy second, objects with declared size 0 skipped, and the
+   declared size verified before the atomic rename.
+4. Upstream permanent deletion (legacy trash/delete endpoints) answers 501 and
+   writes no operation state until a 4.0 deletion path is designed; local
+   dismiss/restore keep working. Device and scene filters answer 400 because
+   the 4.0 listing has neither field.
+5. The protocol status degrades on `upstream-inventory` (critical when Plaud
+   lists 0 recordings while recordings are mirrored; warning when local-only
+   recordings exceed max(25, 10% of the Plaud total)) and on `sync-freshness`
+   (critical when an enabled scheduler has no finished run, or a run stays
+   active, for max(45 min, 3 intervals)) and on `sync-failures` (critical after
+   2 consecutive failed runs; one failure stays a warning). Snapshot severity
+   `critical` is the alerting contract Sentinel consumes (SEN-MON-027).
+
+### Consequences
+
+The endpoint facts come from read-only probes of the operator's own account;
+an AGPL project that solved the same migration was consulted as a
+watch-only reference (D-004/D-011 discipline), and no code was copied. The 4.0
+endpoints are private, like the legacy ones: any status change is now loud.

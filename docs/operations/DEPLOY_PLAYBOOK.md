@@ -1,4 +1,4 @@
-<!-- doc-version: 0.17.3 -->
+<!-- doc-version: 0.18.0 -->
 # Deploy Playbook
 
 This runbook separates local development, NAS production, upgrades, migration,

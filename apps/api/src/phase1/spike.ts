@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { createWriteStream } from "node:fs";
-import { mkdir, open, rename, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, open, rename, rm, stat, writeFile, readdir } from "node:fs/promises";
 import { basename, extname, join, relative } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { Readable } from "node:stream";
@@ -294,6 +294,24 @@ export function buildFilterRecommendations(recordings: PlaudRawRecording[]): Pha
 // used to leave a sync run hung forever (H3, v0.6.0).
 export const AUDIO_DOWNLOAD_TIMEOUT_MS = 10 * 60_000;
 
+// Downloads of the same recording are serialized in-process: a concurrent
+// restore and sync must not interleave rename and stale-format cleanup.
+const recordingDownloadLocks = new Map<string, Promise<unknown>>();
+
+async function withRecordingLock<T>(recordingId: string, work: () => Promise<T>): Promise<T> {
+  const previous = recordingDownloadLocks.get(recordingId) ?? Promise.resolve();
+  const run = previous.catch(() => undefined).then(work);
+  const tail = run.catch(() => undefined);
+  recordingDownloadLocks.set(recordingId, tail);
+  try {
+    return await run;
+  } finally {
+    if (recordingDownloadLocks.get(recordingId) === tail) {
+      recordingDownloadLocks.delete(recordingId);
+    }
+  }
+}
+
 export async function downloadAudioArtifact(
   client: PlaudClient,
   recordingId: string | null,
@@ -307,21 +325,53 @@ export async function downloadAudioArtifact(
   if (!recordingId) {
     return null;
   }
+  return withRecordingLock(recordingId, () => downloadAudioArtifactUnlocked(
+    client, recordingId, recordingsDir, detailSnapshot, opus, fetchImpl, timeoutMs, externalSignal,
+  ));
+}
 
-  const tempUrl = await client.getAudioTempUrl(recordingId, opus);
+async function downloadAudioArtifactUnlocked(
+  client: PlaudClient,
+  recordingId: string | null,
+  recordingsDir: string,
+  detailSnapshot: Record<string, unknown> | null,
+  opus: boolean,
+  fetchImpl: typeof fetch = fetch,
+  timeoutMs: number = AUDIO_DOWNLOAD_TIMEOUT_MS,
+  externalSignal?: AbortSignal,
+): Promise<Phase1DownloadedArtifact | null> {
+  if (!recordingId) {
+    return null;
+  }
+
+  const download = await client.resolveAudioDownload(recordingId, opus);
+  const tempUrl = download.url;
   const timeoutSignal = AbortSignal.timeout(timeoutMs);
   const signal = externalSignal
     ? AbortSignal.any([timeoutSignal, externalSignal])
     : timeoutSignal;
-  const response = await fetchImpl(tempUrl, { signal });
-  if (!response.ok) {
-    throw new Error(`Plaud temp URL fetch failed with HTTP ${response.status} for recording ${recordingId}`);
+  // Signed storage URLs are fetched directly; a redirect could leave the
+  // validated host, so it is refused.
+  const response = await fetchImpl(tempUrl, { signal, redirect: "error" });
+  // A whole-object download without Range must be exactly 200: a 206 (or any
+  // other 2xx) would let a fragment be stored as the complete recording.
+  if (response.status !== 200) {
+    throw new Error(`Plaud audio download failed with HTTP ${response.status} for recording ${recordingId}`);
   }
   if (!response.body) {
     throw new Error(`Plaud temp URL fetch returned an empty body for recording ${recordingId}`);
   }
 
-  const extension = resolveAudioExtension(tempUrl, response.headers.get("content-type"));
+  // S3 often answers a generic octet-stream; Plaud's declared MIME type is better.
+  const headerType = response.headers.get("content-type");
+  // Only audio (or an untyped binary body) can become a mirrored recording; an
+  // HTML/JSON/XML error page with HTTP 200 must never replace valid audio.
+  if (headerType && !/^(audio\/|video\/ogg\b|application\/ogg\b|application\/octet-stream\b|binary\/octet-stream\b)/i.test(headerType.trim())) {
+    throw new Error(`Plaud audio download for recording ${recordingId} returned ${headerType.split(";")[0]?.trim()}, not audio`);
+  }
+  const genericType = !headerType || /^(application|binary)\/octet-stream\b/i.test(headerType);
+  const declaredType = genericType ? (download.mimeType ?? headerType) : headerType;
+  const extension = resolveAudioExtension(tempUrl, declaredType);
   const destinationDirectory = join(recordingsDir, recordingId);
   const destinationPath = join(destinationDirectory, `audio${extension}`);
   const temporaryPath = `${destinationPath}.${randomUUID()}.partial`;
@@ -339,16 +389,35 @@ export async function downloadAudioArtifact(
       await temporaryFile.close();
     }
 
+    // Plaud 4.0 declares each audio object's size: a short body is a failed
+    // download, never a mirrored recording.
+    const received = (await stat(temporaryPath)).size;
+    if (received === 0) {
+      throw new Error(`Plaud audio for recording ${recordingId} arrived empty`);
+    }
+    if (download.expectedBytes !== null && received !== download.expectedBytes) {
+      throw new Error(
+        `Plaud audio for recording ${recordingId} has ${received} bytes; expected ${download.expectedBytes}`,
+      );
+    }
+
     // Same-directory rename is atomic: an interrupted force-download cannot
     // truncate a previously valid audio file.
     await rename(temporaryPath, destinationPath);
+    // One audio artifact per recording: a re-download that arrives in another
+    // format replaces the previous file instead of leaving it orphaned.
+    for (const name of await readdir(destinationDirectory)) {
+      if (/^audio\.[A-Za-z0-9]{1,10}$/.test(name) && join(destinationDirectory, name) !== destinationPath) {
+        await rm(join(destinationDirectory, name), { force: true });
+      }
+    }
   } catch (error) {
     await rm(temporaryPath, { force: true });
     throw error;
   }
 
   const bytesWritten = (await stat(destinationPath)).size;
-  const contentType = response.headers.get("content-type") ?? "application/octet-stream";
+  const contentType = declaredType ?? "application/octet-stream";
   const tempUrlHost = new URL(tempUrl).host;
 
   await writeJson(join(destinationDirectory, "metadata.json"), {

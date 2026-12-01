@@ -1,4 +1,4 @@
-<!-- doc-version: 0.17.3 -->
+<!-- doc-version: 0.18.0 -->
 # API Contract
 
 This document describes the HTTP and webhook surface that now exists in-repo. The current implementation covers the full Phase 2 slice plus the Phase 3 scheduler, durable webhook outbox, and full health observability. `v0.10.0` adds the `home-infra-protocol` sync-job surface; `v0.10.3` adds physical artifact reconciliation and explicit candidate failures; `v0.10.4` makes scheduler completion end-to-end truthful, exposes `health.outbox.delivering`, and enforces the one-hour whole-run ceiling; `v0.14.0` adds optional provider-neutral transcription delivery; `v0.15.0` adds local structured review of terminal delivery failures without changing the wire contract. The six-screen UI consumes the app routes; protocol routes are for Infra Portal/Hermes style consumers.
@@ -34,14 +34,14 @@ This document describes the HTTP and webhook surface that now exists in-repo. Th
 | `POST` | `/api/auth/token` | Validate and persist a Plaud bearer token |
 | `POST` | `/api/sync/run` | Schedule a manual sync. Returns `202 Accepted` with `{ id, status: "running" }` immediately; the work runs in the background. Poll `GET /api/sync/runs/:id` or `GET /api/health` (`activeRun` carries progress while running, `lastSync` updates on completion). |
 | `POST` | `/api/backfill/run` | Schedule a filtered historical backfill. Same async semantics as `/api/sync/run`: returns `202` with `{ id, status: "running" }`. Returns 409 when another sync is active so filters are never silently discarded. |
-| `GET` | `/api/backfill/candidates` | Dry-run preview: same filter pipeline as `/api/backfill/run` (listEverything + local filters), but returns matching recordings annotated with their local state (`missing`/`mirrored`/`dismissed`) and downloads nothing. Query params: `from`, `to`, `serialNumber`, `scene`, `previewLimit` (max 500, default 200). |
+| `GET` | `/api/backfill/candidates` | Dry-run preview: same filter pipeline as `/api/backfill/run` (listEverything + local filters), but returns matching recordings annotated with their local state (`missing`/`mirrored`/`dismissed`) and downloads nothing. Query params: `from`, `to`, `previewLimit` (max 500, default 200). `serialNumber` and `scene` answer 400 since 0.18.0 because the Plaud 4.0 listing carries neither (D-029); the same applies to sync/backfill filters. |
 | `GET` | `/api/sync/runs/:id` | Return the live `SyncRunSummary` for a specific run id. `status` is `"running"` until the background work finishes (`"completed"` or `"failed"`). `skipped` means skipped sync candidates only; `failed` counts candidate processing failures. A run with any failed candidate closes as `failed` even when later candidates downloaded successfully. Returns 404 for unknown ids. |
 | `GET` | `/api/devices` | Return the cached device catalog (`{ devices: Device[] }`). Populated from Plaud's `/device/list` as a side effect of every sync. No network call on this route — reads from SQLite. Empty array is a valid response when no sync has run yet. |
 | `GET` | `/api/recordings` | List recent mirrored recordings. Accepts `?limit=<n>` (max 200, default 50) and `?includeDismissed=true` to include locally dismissed rows (hidden by default). |
 | `GET` | `/api/recordings/:id/audio` | Stream the locally mirrored audio file for a single recording. Returns 404 if the recording is not tracked or has no local file. Response body is the raw audio bytes with the stored `Content-Type`. Supports HTTP Range (RFC 7233 single-range): advertises `Accept-Ranges: bytes`, includes `Content-Length`, and honors `Range: bytes=start-end` (plus suffix `bytes=-N` and open-ended `bytes=start-`) with `206 Partial Content`. Unsatisfiable ranges return `416` with `Content-Range: bytes */size`. Multipart byteranges are intentionally unsupported. |
 | `DELETE` | `/api/recordings/:id` | Local-only dismiss. Removes the audio file from disk, clears `localPath`/`bytesWritten`, and marks the row `dismissed=true`. Plaud is not touched. Subsequent sync/backfill runs skip dismissed rows. |
 | `POST` | `/api/recordings/:id/restore` | Clear the dismissed flag **and immediately re-download the audio**. Returns 409 if the row is not dismissed or has any unresolved Plaud deletion operation, and 410 after confirmed permanent deletion. |
-| `DELETE` | `/api/recordings/:id/plaud` | Irreversibly delete an already-dismissed recording from Plaud. Journals the operation before side effects, performs/reconciles the observed trash-then-delete flow, persists `upstreamDeletedAt` only after confirmation, and is idempotent after success. Operator-session-gated; never part of automated live validation. |
+| `DELETE` | `/api/recordings/:id/plaud` | **Answers 501 since 0.18.0 (D-029):** the legacy trash/delete API is retired for accounts migrated to Plaud 4.0, so the route refuses before writing any operation state; dismiss locally instead. The journaled trash-then-delete flow below is retained for a future 4.0 deletion path. Operator-session-gated; never part of automated live validation. |
 | `GET` | `/api/outbox` | Return `{ items: OutboxItem[] }` with **only `permanently_failed` rows** from the durable webhook outbox (D-013). Pending, delivering, and retry-waiting work is visible through `health.outbox` counters. Empty array when the queue has no failed items. |
 | `POST` | `/api/outbox/:id/retry` | Reset a `permanently_failed` outbox row back to `pending` (clears `attempts` and `last_error`); the worker will re-attempt delivery on its next tick. Returns the updated `OutboxItem`. 400 on unsafe id shape, 404 on unknown id, 409 when the row is in any state other than `permanently_failed` (the FSM guard — the panel must not bypass `delivering` or restart `delivered` rows). |
 
@@ -412,6 +412,19 @@ Example:
   ]
 }
 ```
+
+Checks (0.18.0): `plaud-auth`, `latest-sync`, `coverage`, `upstream-inventory`,
+`sync-freshness`, `sync-failures`, `scheduler`, `webhook-outbox`.
+`upstream-inventory` is `critical` when Plaud lists 0 recordings while
+recordings are mirrored and `warning` when local-only recordings exceed
+max(25, 10% of the Plaud total): an empty or shrinking listing is an
+upstream/API fault until proven otherwise (D-029, the 2026-11-26 outage).
+`sync-freshness` is `critical` when an enabled scheduler has no finished run,
+or a run has been active, for longer than max(45 minutes, 3 intervals).
+`sync-failures` is `critical` after 2 consecutive failed runs; a single failure
+stays a `latest-sync` warning. Any check at `watch` or above makes the snapshot
+`degraded`; snapshot severity `critical` is the alerting contract consumed by
+Sentinel (SEN-MON-027).
 
 Raw sync or scheduler error messages are intentionally not included in this
 public protocol response. The snapshot only exposes `error_present` /

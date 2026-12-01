@@ -1,4 +1,4 @@
-<!-- doc-version: 0.17.3 -->
+<!-- doc-version: 0.18.0 -->
 # Upstream Watch Playbook
 
 This runbook defines how Plaud Mirror detects and reviews changes in tracked upstream repositories.

@@ -1,4 +1,4 @@
-<!-- doc-version: 0.17.3 -->
+<!-- doc-version: 0.18.0 -->
 # Upstream Strategy
 
 Last verified against GitHub: 2026-09-30 (all eight tracked references).
@@ -66,6 +66,19 @@ and explicit `{ status: 0 }` are the only accepted acknowledgements. Any other
 `GET /file/detail/<id>` before deciding whether another DELETE is necessary.
 This is a local fail-closed policy, not a claim that Plaud has published a
 stable mutation response contract.
+
+## 2026-12-01 Plaud 4.0 migration (D-029)
+
+Plaud answered every legacy `/file/...` endpoint for the migrated account with
+status -1800907. The replacement 4.0 endpoints (`/file-app/v4/recordings/all`,
+`/file-app/v4/files/detail/{fileId}`, `/file-app/v4/files/content/url`) and the
+`of_<legacyId>` id mapping were verified by read-only probes of the operator's
+own account. Riffado (AGPL-3.0) shipped the same migration on 2026-11-20 and
+was read as a watch-only reference for the endpoint names; no code, types or
+tests were copied. Watch: 4.0 deletion endpoints, workspace tokens (Riffado
+mints one via `/team-app/workspaces/list` and `/user-app/auth/workspace/token/
+{id}`; the user bearer works for this account today) and any further status
+codes.
 
 ## 2026-09-30 Baseline Review (two watch-only upstreams)
 

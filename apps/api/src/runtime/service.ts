@@ -48,6 +48,8 @@ import { buildWebhookSignature } from "./webhook-signature.js";
 
 export interface RuntimeServiceDependencies {
   plaudFetchImpl?: typeof fetch;
+  /** Allowed HTTPS host suffixes for signed audio downloads; tests only. */
+  downloadHostSuffixes?: readonly string[];
   artifactFetchImpl?: typeof fetch;
   webhookFetchImpl?: typeof fetch;
   transcriptionFetchImpl?: typeof fetch;
@@ -130,6 +132,7 @@ export class PlaudMirrorService {
   private readonly store: RuntimeStore;
   private readonly secrets: SecretStore;
   private readonly plaudFetchImpl: typeof fetch;
+  private readonly downloadHostSuffixes: readonly string[] | undefined;
   private readonly artifactFetchImpl: typeof fetch;
   private readonly webhookFetchImpl: typeof fetch;
   private readonly scheduler: (work: () => Promise<unknown>) => void;
@@ -154,6 +157,7 @@ export class PlaudMirrorService {
     this.store = store;
     this.secrets = secrets;
     this.plaudFetchImpl = dependencies.plaudFetchImpl ?? fetch;
+    this.downloadHostSuffixes = dependencies.downloadHostSuffixes;
     this.artifactFetchImpl = dependencies.artifactFetchImpl ?? fetch;
     this.webhookFetchImpl = dependencies.webhookFetchImpl ?? fetch;
     this.scheduler = dependencies.scheduler ?? defaultScheduler;
@@ -464,6 +468,7 @@ export class PlaudMirrorService {
       ...normalizeObject(input),
     });
 
+    assertListingFiltersSupported(parsed.serialNumber, parsed.scene);
     const { id, started } = this.startOrReuseMirror("backfill", parsed);
     if (!started) {
       throw createHttpError(409, `Cannot start backfill while sync run ${id} is already active`);
@@ -529,8 +534,9 @@ export class PlaudMirrorService {
   async previewBackfillCandidates(filters: BackfillPreviewFilters): Promise<BackfillPreviewResponse> {
     const normalized = BackfillPreviewFiltersSchema.parse(filters);
 
+    assertListingFiltersSupported(normalized.serialNumber, normalized.scene);
     const { client } = await this.loadValidatedClient();
-    const { recordings: remoteRecordings, total: plaudTotal } = await client.listEverything(500);
+    const { recordings: remoteRecordings, total: plaudTotal } = await client.listEverything();
 
     const filterOptions: Parameters<typeof applyLocalFilters>[1] = {
       // `limit` is required by ProbeOptions but not used by applyLocalFilters
@@ -772,6 +778,13 @@ export class PlaudMirrorService {
   ): Promise<RecordingUpstreamDeleteResult> {
     this.assertPlaudRemoteAccessAllowed("delete recordings from Plaud");
     this.assertSafeRecordingId(recordingId);
+    // The trash/delete endpoints are the legacy `/file/...` API, retired for
+    // accounts migrated to Plaud 4.0. Refuse before any operation state is
+    // written; local dismiss keeps working.
+    throw createHttpError(
+      501,
+      "Deleting recordings from Plaud is not supported after the Plaud 4.0 migration; dismiss locally instead",
+    );
     if (this.activeUpstreamDeletionIds.has(recordingId)) {
       throw createHttpError(409, `Recording ${recordingId} already has a Plaud deletion in progress`);
     }
@@ -1002,6 +1015,7 @@ export class PlaudMirrorService {
     signal?: AbortSignal,
   ): Promise<SyncRunSummary> {
     const normalizedFilters = SyncFiltersSchema.parse(filters);
+    assertListingFiltersSupported(normalizedFilters.serialNumber, normalizedFilters.scene);
     const existingRow = this.store.getSyncRun(id);
     if (!existingRow) {
       throw new Error(`sync_runs row ${id} not found`);
@@ -1019,7 +1033,7 @@ export class PlaudMirrorService {
       // on). The previous behavior — fetch the first `limit` recordings from
       // Plaud and skip whatever is already local — silently did nothing if
       // the `limit` newest were all already mirrored, which was confusing.
-      const { recordings: remoteRecordings, total: plaudTotal } = await client.listEverything(500);
+      const { recordings: remoteRecordings, total: plaudTotal } = await client.listEverything();
       signal?.throwIfAborted();
 
       // First incremental update: the operator's UI poll picks up `examined`
@@ -1492,6 +1506,7 @@ export class PlaudMirrorService {
       // hung connection cannot leave a sync run in 'running' forever.
       requestTimeoutMs: this.environment.requestTimeoutMs,
       ...(signal ? { signal } : {}),
+      ...(this.downloadHostSuffixes ? { downloadHostSuffixes: this.downloadHostSuffixes } : {}),
     };
 
     if (this.environment.apiBase) {
@@ -1625,4 +1640,17 @@ function defaultScheduler(work: () => Promise<unknown>): void {
       console.error("Background sync work failed:", error);
     });
   });
+}
+
+/**
+ * The Plaud 4.0 listing carries no device serial or scene; filtering on them
+ * would silently select nothing. Refuse explicitly instead.
+ */
+function assertListingFiltersSupported(serialNumber: string | null | undefined, scene: number | null | undefined): void {
+  if (serialNumber || (scene !== null && scene !== undefined)) {
+    throw createHttpError(
+      400,
+      "Device and scene filters are unavailable with the Plaud 4.0 listing; filter by date instead",
+    );
+  }
 }

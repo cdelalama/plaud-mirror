@@ -1,6 +1,6 @@
 Last Updated: 2026-12-01 - Claude Code (DocKit 4.28.1 adoption; Plaud 4.0 sync repair in progress; historical observations preserved).
 
-<!-- doc-version: 0.17.3 -->
+<!-- doc-version: 0.18.0 -->
 
 ## Sync stopped by the Plaud 4.0 account migration - 2026-12-01
 
@@ -13,8 +13,14 @@ parsed as an empty list, so health and the protocol status stayed "ok". The 4.0
 listing works with the same token: 977 items, 963 already mirrored (`of_` +
 legacy id), 14 new recordings from 2026-11-19..26 missing; 13 older local rows
 are absent from the 4.0 listing and must not be inferred as upstream deletions.
-0.17.3 adopts LLM-DocKit 4.28.1 (full sync); the 4.0 client, fail-closed status
-handling and degraded monitoring follow as a separate release.
+0.17.3 adopts LLM-DocKit 4.28.1 (full sync). 0.18.0 (D-029) moves listing,
+detail and downloads to the 4.0 file API, fails closed on any non-zero Plaud
+status, verifies downloads (detail identity, HTTP 200, declared size, non-empty,
+HTTPS storage host, no redirects), refuses upstream deletion (501) and device/
+scene filters (400), and degrades the protocol status (`upstream-inventory`,
+`sync-freshness`, `sync-failures`; severity `critical` is the alerting contract
+for Sentinel SEN-MON-027). Audited by Codex gpt-6.2-astra and Gemini 4 Neon
+XHigh; deployment receipt below once executed.
 
 ## Workspaces clean up behind themselves - 2026-11-23
 

@@ -125,3 +125,70 @@ export type PlaudUserResponse = z.infer<typeof PlaudUserResponseSchema>;
 export type PlaudTempUrlResponse = z.infer<typeof PlaudTempUrlResponseSchema>;
 export type PlaudRawDevice = z.infer<typeof PlaudRawDeviceSchema>;
 export type PlaudDeviceListResponse = z.infer<typeof PlaudDeviceListResponseSchema>;
+
+// --- Plaud 4.0 file API (accounts migrated to 4.0) -------------------------
+// Legacy `/file/...` endpoints answer migrated accounts with HTTP 200 and
+// status -1800907. These schemas are strict on the fields the mirror depends
+// on: a missing list or cursor must fail the run, never read as "empty".
+
+export const PLAUD_ACCOUNT_MIGRATED_STATUS = -1800907;
+
+export const PlaudV4RecordingItemSchema = z.object({
+  file_id: z.string().min(1),
+  name: z.string().optional().nullable(),
+  duration_ms: numericValueSchema.optional().nullable(),
+  created_at_show_ms: numericValueSchema,
+  updated_at_show_ms: numericValueSchema.optional().nullable(),
+  version_ms: numericValueSchema.optional().nullable(),
+  status: numericValueSchema.optional().nullable(),
+}).passthrough();
+
+export const PlaudV4RecordingsResponseSchema = z.object({
+  status: numericValueSchema,
+  msg: z.string().optional().catch(""),
+  data: z.object({
+    items: z.array(PlaudV4RecordingItemSchema),
+    // Required: the client distinguishes an end-of-listing ("" or null) from
+    // an omitted cursor, which would otherwise read as a complete inventory.
+    next_cursor: z.string().nullable().optional(),
+  }).passthrough(),
+}).passthrough();
+
+export const PlaudV4FileObjectSchema = z.object({
+  object_type: z.string(),
+  content_id: z.string().optional().nullable(),
+  content_url: z.string().optional().nullable(),
+  mime_type: z.string().optional().nullable(),
+  object_size: numericValueSchema.optional().nullable(),
+}).passthrough();
+
+export const PlaudV4FileDetailResponseSchema = z.object({
+  status: numericValueSchema,
+  msg: z.string().optional().catch(""),
+  data: z.object({
+    meta: z.object({
+      file_id: z.string(),
+      duration: numericValueSchema.optional().nullable(),
+      size_bytes: numericValueSchema.optional().nullable(),
+      start_time: numericValueSchema.optional().nullable(),
+      serial_number: z.string().optional().nullable(),
+      timezone_iana: z.string().optional().nullable(),
+    }).passthrough(),
+    objects: z.array(PlaudV4FileObjectSchema),
+  }).passthrough(),
+}).passthrough();
+
+export const PlaudV4ContentUrlResponseSchema = z.object({
+  status: numericValueSchema,
+  msg: z.string().optional().catch(""),
+  data: z.object({
+    // An unready object can map to null; the client then tries the next one.
+    url_map: z.record(z.string(), z.string().nullable()),
+  }).passthrough(),
+}).passthrough();
+
+export type PlaudV4RecordingItem = z.infer<typeof PlaudV4RecordingItemSchema>;
+export type PlaudV4RecordingsResponse = z.infer<typeof PlaudV4RecordingsResponseSchema>;
+export type PlaudV4FileObject = z.infer<typeof PlaudV4FileObjectSchema>;
+export type PlaudV4FileDetailResponse = z.infer<typeof PlaudV4FileDetailResponseSchema>;
+export type PlaudV4ContentUrlResponse = z.infer<typeof PlaudV4ContentUrlResponseSchema>;

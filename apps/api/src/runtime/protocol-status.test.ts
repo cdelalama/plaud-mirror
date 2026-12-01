@@ -204,3 +204,113 @@ test("buildPlaudMirrorProtocolStatus preserves active-run progress", () => {
     downloaded: 4,
   });
 });
+
+// 2026-11-26..12-01 incident: the legacy listing answered an error envelope
+// that read as an empty account while 977 recordings were mirrored, and the
+// status stayed "ok". These cases pin the degradation that would have alerted.
+test("a Plaud listing of 0 while recordings are mirrored is critical, not ok", () => {
+  const snapshot = buildPlaudMirrorProtocolStatus(createHealth({
+    coverage: {
+      observedAt: "2026-06-21T10:02:00.000Z",
+      remoteTotal: 0,
+      mirrored: 0,
+      dismissed: 0,
+      missing: 0,
+      localOnly: 977,
+      upstreamDeleted: 1,
+    },
+  }));
+
+  assert.equal(snapshot.condition, "degraded");
+  assert.equal(snapshot.severity, "critical");
+  const check = snapshot.checks?.find((item) => item.name === "upstream-inventory");
+  assert.equal(check?.severity, "critical");
+  assert.match(check?.summary ?? "", /0 recordings while 977/);
+});
+
+test("a large share of mirrored recordings vanishing from Plaud degrades the status", () => {
+  const snapshot = buildPlaudMirrorProtocolStatus(createHealth({
+    coverage: {
+      observedAt: "2026-06-21T10:02:00.000Z",
+      remoteTotal: 500,
+      mirrored: 500,
+      dismissed: 0,
+      missing: 0,
+      localOnly: 60,
+      upstreamDeleted: 0,
+    },
+  }));
+
+  assert.equal(snapshot.condition, "degraded");
+  assert.equal(snapshot.checks?.find((item) => item.name === "upstream-inventory")?.severity, "warning");
+});
+
+test("a few local-only recordings stay ok", () => {
+  const snapshot = buildPlaudMirrorProtocolStatus(createHealth({
+    coverage: {
+      observedAt: "2026-06-21T10:02:00.000Z",
+      remoteTotal: 977,
+      mirrored: 977,
+      dismissed: 0,
+      missing: 0,
+      localOnly: 15,
+      upstreamDeleted: 1,
+    },
+  }));
+
+  assert.equal(snapshot.checks?.find((item) => item.name === "upstream-inventory")?.condition, "ok");
+  assert.equal(snapshot.condition, "ok");
+});
+
+test("an enabled scheduler without a recently finished sync degrades the status", () => {
+  const scheduler = {
+    enabled: true,
+    intervalMs: 15 * 60 * 1000,
+    nextTickAt: "2026-06-21T10:17:00.000Z",
+    lastTickAt: "2026-06-21T10:02:00.000Z",
+    lastTickStatus: "completed" as const,
+    lastTickError: null,
+  };
+  const fresh = buildPlaudMirrorProtocolStatus(createHealth({ scheduler }), "2026-06-21T10:30:00.000Z");
+  assert.equal(fresh.checks?.find((item) => item.name === "sync-freshness")?.condition, "ok");
+
+  const stale = buildPlaudMirrorProtocolStatus(createHealth({ scheduler }), "2026-06-21T11:00:00.000Z");
+  const check = stale.checks?.find((item) => item.name === "sync-freshness");
+  assert.equal(check?.condition, "degraded");
+  assert.equal(check?.severity, "critical");
+  assert.equal(stale.condition, "degraded");
+});
+
+test("ten percent of a large inventory missing upstream already warns", () => {
+  const snapshot = buildPlaudMirrorProtocolStatus(createHealth({
+    coverage: { observedAt: "2026-06-21T10:02:00.000Z", remoteTotal: 977, mirrored: 977, dismissed: 0, missing: 0, localOnly: 98, upstreamDeleted: 0 },
+  }));
+  assert.equal(snapshot.checks?.find((item) => item.name === "upstream-inventory")?.severity, "warning");
+});
+
+test("a sync stuck in running beyond the freshness limit degrades the status", () => {
+  const scheduler = {
+    enabled: true,
+    intervalMs: 15 * 60 * 1000,
+    nextTickAt: "2026-06-21T10:17:00.000Z",
+    lastTickAt: "2026-06-21T10:02:00.000Z",
+    lastTickStatus: "completed" as const,
+    lastTickError: null,
+  };
+  const activeRun = { ...createHealth().lastSync!, id: "run-stuck", status: "running" as const, startedAt: "2026-06-21T10:05:00.000Z", finishedAt: null };
+  const recent = buildPlaudMirrorProtocolStatus(createHealth({ scheduler, activeRun }), "2026-06-21T10:20:00.000Z");
+  assert.equal(recent.checks?.find((item) => item.name === "sync-freshness")?.condition, "ok");
+  const stuck = buildPlaudMirrorProtocolStatus(createHealth({ scheduler, activeRun }), "2026-06-21T12:00:00.000Z");
+  assert.equal(stuck.checks?.find((item) => item.name === "sync-freshness")?.condition, "degraded");
+});
+
+test("two consecutive failed runs are critical; one is only a warning", () => {
+  const run = createHealth().lastSync!;
+  const failed = { ...run, status: "failed" as const, error: "Plaud GET /file-app/v4/recordings/all returned application status 5" };
+  const once = buildPlaudMirrorProtocolStatus(createHealth({ lastSync: failed, recentSyncRuns: [failed, run] }));
+  assert.equal(once.checks?.find((item) => item.name === "sync-failures")?.severity, "none");
+  assert.equal(once.severity, "warning");
+  const twice = buildPlaudMirrorProtocolStatus(createHealth({ lastSync: failed, recentSyncRuns: [failed, failed, run] }));
+  assert.equal(twice.checks?.find((item) => item.name === "sync-failures")?.severity, "critical");
+  assert.equal(twice.severity, "critical");
+});

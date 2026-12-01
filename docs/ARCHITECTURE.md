@@ -1,4 +1,4 @@
-<!-- doc-version: 0.17.3 -->
+<!-- doc-version: 0.18.0 -->
 # Plaud Mirror Architecture
 
 > Source: 0.16.10; owner contract reconciled at 0.16.3; accepted runtime 0.16.1
@@ -202,7 +202,7 @@ The language selector only translates operator chrome. Recording titles, raw err
 1. Operator triggers `POST /api/sync/run` or `POST /api/backfill/run` with a `limit` (0–1000). The API returns `202 Accepted` with `{ id, status: "running" }` immediately — it does **not** wait for the download work.
 2. The service registers a `sync_runs` row (`status = "running"`, no `finished_at`) and hands the actual work to a pluggable scheduler. The default scheduler is `setImmediate`; tests inject a deterministic scheduler that settles on demand.
 3. Background work validates the stored token.
-4. `client.listEverything()` paginates Plaud's full listing (`/file/simple/web?skip=N&limit=500`) until a page arrives shorter than 500 — signal of the last page. Every recording in the account is captured in date-desc order, plus the authoritative `plaudTotal`. Stable sequence numbers are recomputed from the oldest-first order.
+4. `client.listEverything()` follows Plaud 4.0's cursor listing (`/file-app/v4/recordings/all?page_size=200&sort_by=created&sort_order=desc`) to the last page (D-029). Every recording is captured in date-desc order, plus the authoritative `plaudTotal`; `of_<legacyId>` maps to the existing local id and new `f_...` ids are stored verbatim. Any non-zero Plaud status fails the run. Stable sequence numbers are recomputed from the oldest-first order.
 5. Local filters are applied (date range, serial number, scene) if any.
 6. Before candidate selection, every row in the complete remote listing is
    joined to SQLite and physically verified. The store then commits one
@@ -318,7 +318,7 @@ Cortex remains downstream of the provider's separate transcript-ready output.
 1. The operator auditions an audio file inline in the web panel via `GET /api/recordings/<id>/audio`, which streams the local file with its original content-type. Recording ids are validated against a strict character allowlist before any filesystem access, and the resolved path is confirmed to stay inside the configured recordings directory.
 2. The operator may issue `DELETE /api/recordings/<id>`. The service unlinks the local audio file, clears `localPath` and `bytesWritten` on the SQLite row, and sets `dismissed=true` with a `dismissedAt` timestamp. Plaud itself is not touched by this command.
 3. Subsequent sync/backfill runs detect `dismissed=true` and skip the recording without attempting to re-download it.
-4. The operator can restore a dismissed recording via `POST /api/recordings/<id>/restore` only while no upstream deletion operation exists. The service clears the `dismissed` flag **and immediately re-downloads the audio** (fetching fresh `/file/detail` and `/file/temp-url` from Plaud, then writing the artifact back to `recordings/<id>/audio.<ext>`). If the immediate download fails (e.g. missing or invalid token), the flag is still cleared so the next scheduled sync can retry, and the API surfaces the error so the operator can recover.
+4. The operator can restore a dismissed recording via `POST /api/recordings/<id>/restore` only while no upstream deletion operation exists. The service clears the `dismissed` flag **and immediately re-downloads the audio** (fetching the Plaud 4.0 file detail and a signed audio URL, D-029, then writing the size-verified artifact back to `recordings/<id>/audio.<ext>`). If the immediate download fails (e.g. missing or invalid token), the flag is still cleared so the next scheduled sync can retry, and the API surfaces the error so the operator can recover.
 5. A dismissed row also offers `DELETE /api/recordings/<id>/plaud`. The panel
    asks once, explicitly stating that the original disappears from Plaud. The
    server re-validates operator auth and dismissed state, places the remote

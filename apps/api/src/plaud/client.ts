@@ -3,11 +3,16 @@ import { randomUUID } from "node:crypto";
 import {
   DeviceSchema,
   PlaudDeviceListResponseSchema,
-  PlaudFileDetailResponseSchema,
+  PlaudFileDetailDataSchema,
   PlaudListResponseSchema,
-  PlaudTempUrlResponseSchema,
   PlaudUserResponseSchema,
+  PlaudV4ContentUrlResponseSchema,
+  PlaudV4FileDetailResponseSchema,
+  PlaudV4RecordingsResponseSchema,
+  PLAUD_ACCOUNT_MIGRATED_STATUS,
   type Device,
+  type PlaudV4FileObject,
+  type PlaudRawRecording,
   type PlaudFileDetailData,
   type PlaudListResponse,
   type PlaudTempUrlResponse,
@@ -25,6 +30,27 @@ const DEFAULT_BROWSER_USER_AGENT =
 // `PLAUD_MIRROR_REQUEST_TIMEOUT_MS` default in environment.ts.
 export const DEFAULT_PLAUD_REQUEST_TIMEOUT_MS = 30_000;
 export const MAX_LIST_EVERYTHING_PAGES = 100;
+// Plaud 4.0 listing page size (the web app uses cursor pages); 200 keeps a
+// ~1,000-recording account to five requests.
+export const PLAUD_V4_PAGE_SIZE = 200;
+// Audio objects in preference order: the original upload, then Plaud's
+// transcoded copy. Objects with a zero size are not ready yet.
+const PLAUD_V4_AUDIO_TYPES = ["AUDIO", "AUDIO_ORIGINAL", "AUDIO_TRANSCODED"] as const;
+// Local ids: legacy Plaud ids (32 hex in production) never contain "_";
+// Plaud 4.0 ids are `f_<id>` and stored verbatim. `of_<legacyId>` is how 4.0
+// addresses a pre-migration recording. Anything else is rejected so the
+// mapping stays a bijection.
+const LEGACY_ID = /^[A-Za-z0-9-]{1,64}$/;
+const V4_NATIVE_ID = /^f_[A-Za-z0-9-]{1,64}$/;
+// Signed audio downloads must stay on Plaud's storage or API hosts over HTTPS.
+export const DEFAULT_DOWNLOAD_HOST_SUFFIXES = [".amazonaws.com", ".plaud.ai"];
+
+export interface PlaudAudioDownload {
+  url: string;
+  expectedBytes: number | null;
+  mimeType: string | null;
+  objectType: string;
+}
 
 export interface PlaudClientConfig {
   accessToken: string;
@@ -33,6 +59,8 @@ export interface PlaudClientConfig {
   userAgent?: string;
   requestTimeoutMs?: number;
   signal?: AbortSignal;
+  /** Allowed HTTPS host suffixes for signed audio downloads (tests override). */
+  downloadHostSuffixes?: readonly string[];
 }
 
 export interface PlaudListOptions {
@@ -47,6 +75,47 @@ interface PlaudResponseBundle {
   response: Response;
   payload: unknown;
   text: string;
+}
+
+/**
+ * Map a mirror recording id to the Plaud 4.0 file id. Recordings created
+ * before the 4.0 migration keep their legacy id locally; Plaud 4.0 addresses
+ * them as `of_<legacyId>`. New 4.0 recordings (`f_...`) are stored verbatim.
+ */
+export function toPlaudV4FileId(recordingId: string): string {
+  if (V4_NATIVE_ID.test(recordingId)) {
+    return recordingId;
+  }
+  if (LEGACY_ID.test(recordingId)) {
+    return `of_${recordingId}`;
+  }
+  throw new PlaudApiError("Refusing an unsafe recording id shape", 0, "");
+}
+
+/** Inverse of `toPlaudV4FileId`: the stable local id for a 4.0 file id. */
+export function fromPlaudV4FileId(fileId: string): string {
+  if (V4_NATIVE_ID.test(fileId)) {
+    return fileId;
+  }
+  if (fileId.startsWith("of_") && LEGACY_ID.test(fileId.slice(3))) {
+    return fileId.slice(3);
+  }
+  throw new PlaudApiError("Plaud returned an unsafe or unknown recording id shape", 200, "");
+}
+
+function assertAllowedDownloadUrl(candidate: string, hostSuffixes: readonly string[]): string {
+  let url: URL;
+  try {
+    url = new URL(candidate);
+  } catch {
+    throw new PlaudApiError("Plaud returned an invalid audio download URL", 200, "");
+  }
+  const host = url.hostname.toLowerCase();
+  const allowedHost = hostSuffixes.some((suffix) => host.endsWith(suffix) && host.length > suffix.length);
+  if (url.protocol !== "https:" || !allowedHost || url.username || url.password || (url.port && url.port !== "443")) {
+    throw new PlaudApiError(`Plaud audio download host ${host} is not an allowed storage host`, 200, "");
+  }
+  return url.toString();
 }
 
 export class PlaudAuthError extends Error {
@@ -68,6 +137,14 @@ export class PlaudApiError extends Error {
   }
 }
 
+/** Plaud answered a legacy endpoint for an account migrated to Plaud 4.0. */
+export class PlaudAccountMigratedError extends PlaudApiError {
+  constructor(path: string) {
+    super(`Plaud ${path} is retired for this account (migrated to Plaud 4.0)`, 200, "");
+    this.name = "PlaudAccountMigratedError";
+  }
+}
+
 export class PlaudClient {
   private readonly accessToken: string;
   private readonly apiBase: string;
@@ -77,6 +154,7 @@ export class PlaudClient {
   private readonly requestTimeoutMs: number;
   private readonly externalSignal: AbortSignal | undefined;
   private preferredApiBase: string | null = null;
+  private readonly downloadHostSuffixes: readonly string[];
 
   constructor(config: PlaudClientConfig) {
     this.accessToken = config.accessToken.trim();
@@ -86,6 +164,7 @@ export class PlaudClient {
     this.requestTimeoutMs = config.requestTimeoutMs ?? DEFAULT_PLAUD_REQUEST_TIMEOUT_MS;
     this.externalSignal = config.signal;
     this.userAgent = config.userAgent ?? DEFAULT_BROWSER_USER_AGENT;
+    this.downloadHostSuffixes = config.downloadHostSuffixes ?? DEFAULT_DOWNLOAD_HOST_SUFFIXES;
 
     if (!this.accessToken) {
       throw new PlaudAuthError("PLAUD_MIRROR_ACCESS_TOKEN is empty");
@@ -112,36 +191,83 @@ export class PlaudClient {
     return this.fetchJson(`/file/simple/web?${query.toString()}`, PlaudListResponseSchema);
   }
 
-  // Paginate the full Plaud listing until a page comes back shorter than
-  // `pageSize` (signal of the last page). Returns every recording plus the
-  // authoritative total. Note that Plaud's `data_file_total` field is NOT the
-  // account's grand total — it just mirrors the length of the current page —
-  // so pagination-until-partial is the only way to learn the real count.
+  // Full Plaud 4.0 listing by cursor. Returns every recording mapped onto the
+  // legacy recording shape the sync pipeline uses, with the authoritative
+  // total. Device serial and size are absent from the 4.0 listing; the file
+  // detail fills them for recordings that are downloaded.
   async listEverything(
-    pageSize = 500,
+    pageSize = PLAUD_V4_PAGE_SIZE,
     maxPages = MAX_LIST_EVERYTHING_PAGES,
-  ): Promise<{ recordings: PlaudListResponse["data_file_list"]; total: number }> {
+  ): Promise<{ recordings: PlaudRawRecording[]; total: number }> {
     if (!Number.isInteger(pageSize) || pageSize <= 0 || pageSize > 500) {
       throw new Error(`listEverything pageSize must be an integer between 1 and 500; received ${pageSize}`);
     }
     if (!Number.isInteger(maxPages) || maxPages <= 0) {
       throw new Error(`listEverything maxPages must be a positive integer; received ${maxPages}`);
     }
-    const all: PlaudListResponse["data_file_list"] = [];
-    const pageFingerprints = new Set<string>();
-    let skip = 0;
+    const all: PlaudRawRecording[] = [];
+    const seenIds = new Set<string>();
+    const seenCursors = new Set<string>();
+    let cursor: string | null = null;
     for (let pageNumber = 0; pageNumber < maxPages; pageNumber += 1) {
-      const page = await this.listRecordings({ skip, limit: pageSize });
-      const fingerprint = page.data_file_list.map((recording) => recording.id).join("\u0000");
-      if (page.data_file_list.length > 0 && pageFingerprints.has(fingerprint)) {
-        throw new Error(`Plaud pagination repeated a page at skip=${skip}; refusing an unbounded listing loop`);
+      const query = new URLSearchParams({
+        page_size: String(pageSize),
+        sort_by: "created",
+        sort_order: "desc",
+      });
+      if (cursor) {
+        query.set("cursor", cursor);
       }
-      pageFingerprints.add(fingerprint);
-      all.push(...page.data_file_list);
-      if (page.data_file_list.length < pageSize) {
+      const page = await this.fetchJson(`/file-app/v4/recordings/all?${query.toString()}`, PlaudV4RecordingsResponseSchema);
+      for (const item of page.data.items) {
+        const id = fromPlaudV4FileId(item.file_id);
+        if (seenIds.has(id)) {
+          throw new Error(`Plaud 4.0 listing repeated recording ${id}; refusing an inconsistent inventory`);
+        }
+        seenIds.add(id);
+        const startTime = Number(item.created_at_show_ms);
+        const duration = Number(item.duration_ms ?? 0);
+        all.push({
+          id,
+          filename: item.name ?? "",
+          fullname: null,
+          filesize: 0,
+          file_md5: "",
+          start_time: startTime,
+          end_time: startTime + duration,
+          duration,
+          version: null,
+          version_ms: item.version_ms === null || item.version_ms === undefined ? null : Number(item.version_ms),
+          edit_time: Number(item.updated_at_show_ms ?? startTime),
+          is_trash: false,
+          is_trans: false,
+          is_summary: false,
+          serial_number: "",
+          filetype: null,
+          timezone: null,
+          zonemins: null,
+          scene: null,
+          filetag_id_list: [],
+          plaud_file_id: item.file_id,
+        } as PlaudRawRecording);
+      }
+      // Plaud ends the listing with an empty (or null) cursor; an absent field
+      // or an empty page that still points onward is an incoherent inventory.
+      const next = page.data.next_cursor;
+      if (next === undefined) {
+        throw new Error("Plaud 4.0 listing omitted next_cursor; refusing a possibly partial inventory");
+      }
+      if (next === null || next === "") {
         return { recordings: all, total: all.length };
       }
-      skip += page.data_file_list.length;
+      if (page.data.items.length === 0) {
+        throw new Error("Plaud 4.0 listing returned an empty page with a continuation cursor");
+      }
+      if (seenCursors.has(next)) {
+        throw new Error(`Plaud 4.0 pagination repeated a cursor; refusing an unbounded listing loop`);
+      }
+      seenCursors.add(next);
+      cursor = next;
     }
     throw new Error(`Plaud pagination exceeded ${maxPages} pages (${all.length} recordings)`);
   }
@@ -206,15 +332,93 @@ export class PlaudClient {
       );
   }
 
+  /**
+   * Plaud 4.0 file detail, expressed in the legacy detail shape the mirror
+   * stores in metadata.json. `objects` keeps the 4.0 audio objects.
+   */
   async getFileDetail(recordingId: string): Promise<PlaudFileDetailData> {
-    const response = await this.fetchJson(`/file/detail/${recordingId}`, PlaudFileDetailResponseSchema);
-    return response.data;
+    const fileId = toPlaudV4FileId(recordingId);
+    const response = await this.fetchJson(
+      `/file-app/v4/files/detail/${encodeURIComponent(fileId)}`,
+      PlaudV4FileDetailResponseSchema,
+    );
+    const meta = response.data.meta;
+    if (meta.file_id !== fileId) {
+      throw new PlaudApiError(`Plaud returned the detail of a different file for recording ${recordingId}`, 200, "");
+    }
+    return PlaudFileDetailDataSchema.parse({
+      file_id: recordingId,
+      file_name: "",
+      duration: Number(meta.duration ?? 0),
+      is_trash: false,
+      start_time: Number(meta.start_time ?? 0),
+      scene: null,
+      serial_number: meta.serial_number ?? "",
+      plaud_file_id: fileId,
+      size_bytes: meta.size_bytes ?? null,
+      timezone_iana: meta.timezone_iana ?? null,
+      objects: response.data.objects.map((object) => ({
+        object_type: object.object_type,
+        mime_type: object.mime_type ?? null,
+        object_size: object.object_size ?? null,
+        content_id: object.content_id ?? null,
+      })),
+    });
+  }
+
+  /**
+   * Resolve a signed download URL for the recording's audio from its 4.0
+   * file detail: the original upload first, then Plaud's transcoded copy.
+   * `opus` prefers the transcoded object when both are ready.
+   */
+  async resolveAudioDownload(recordingId: string, opus = false): Promise<PlaudAudioDownload> {
+    const fileId = toPlaudV4FileId(recordingId);
+    const detail = await this.fetchJson(
+      `/file-app/v4/files/detail/${encodeURIComponent(fileId)}`,
+      PlaudV4FileDetailResponseSchema,
+    );
+    if (detail.data.meta.file_id !== fileId) {
+      throw new PlaudApiError(`Plaud returned the detail of a different file for recording ${recordingId}`, 200, "");
+    }
+    const order = opus ? [...PLAUD_V4_AUDIO_TYPES].reverse() : PLAUD_V4_AUDIO_TYPES;
+    const candidates: PlaudV4FileObject[] = [];
+    for (const type of order) {
+      for (const object of detail.data.objects) {
+        // A declared size of 0 means Plaud has not produced this object yet;
+        // an absent size is unknown and the download is not size-checked.
+        const declared = object.object_size === null || object.object_size === undefined ? null : Number(object.object_size);
+        if (declared !== null && (!Number.isSafeInteger(declared) || declared < 0)) {
+          throw new PlaudApiError(`Plaud declared an invalid audio size for recording ${recordingId}`, 200, "");
+        }
+        if (object.object_type === type && declared !== 0) {
+          candidates.push(object);
+        }
+      }
+    }
+    for (const object of candidates) {
+      let url = object.content_url ?? null;
+      if (!url && object.content_id) {
+        const resolved = await this.fetchJson("/file-app/v4/files/content/url", PlaudV4ContentUrlResponseSchema, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ content_ids: [object.content_id] }),
+        });
+        url = Object.hasOwn(resolved.data.url_map, object.content_id) ? resolved.data.url_map[object.content_id] ?? null : null;
+      }
+      if (url) {
+        return {
+          url: assertAllowedDownloadUrl(url, this.downloadHostSuffixes),
+          expectedBytes: Number(object.object_size ?? 0) || null,
+          mimeType: object.mime_type ?? null,
+          objectType: object.object_type,
+        };
+      }
+    }
+    throw new PlaudApiError(`Plaud has no downloadable audio for recording ${recordingId} yet`, 200, "");
   }
 
   async getAudioTempUrl(recordingId: string, opus = false): Promise<string> {
-    const suffix = opus ? "?is_opus=1" : "";
-    const response = await this.fetchJson(`/file/temp-url/${recordingId}${suffix}`, PlaudTempUrlResponseSchema);
-    return extractTempUrl(response, recordingId);
+    return (await this.resolveAudioDownload(recordingId, opus)).url;
   }
 
   async trashRecordings(recordingIds: string[]): Promise<void> {
@@ -243,6 +447,9 @@ export class PlaudClient {
       throw new PlaudAuthError("Plaud returned 401; the bearer token is invalid or expired");
     }
 
+    // 4.0 file bodies carry signed storage URLs; never keep them in errors.
+    const bodyForError = path.startsWith("/file-app/v4/files/") ? "" : snippet(bundle.text);
+
     if (!bundle.response.ok) {
       // Keep `message` GENERIC: it flows into auth.lastError / lastSync.error /
       // lastErrors, all exposed on the PUBLIC /api/health, so Plaud's raw
@@ -252,7 +459,7 @@ export class PlaudClient {
       throw new PlaudApiError(
         `Plaud ${options.method ?? "GET"} ${path} failed with HTTP ${bundle.response.status}`,
         bundle.response.status,
-        snippet(bundle.text),
+        bodyForError,
       );
     }
 
@@ -260,7 +467,22 @@ export class PlaudClient {
       throw new PlaudApiError(
         `Plaud ${options.method ?? "GET"} ${path} returned a non-JSON body`,
         bundle.response.status,
-        snippet(bundle.text),
+        bodyForError,
+      );
+    }
+
+    // Fail closed on Plaud's application envelope: HTTP 200 with a non-zero
+    // status is an error, never an empty result (2026-11-26: the legacy
+    // listing answered status -1800907 and every sync reported 0 recordings).
+    const applicationStatus = readApplicationStatus(bundle.payload);
+    if (applicationStatus === PLAUD_ACCOUNT_MIGRATED_STATUS) {
+      throw new PlaudAccountMigratedError(path.split("?")[0]!);
+    }
+    if (applicationStatus === null || applicationStatus !== 0) {
+      throw new PlaudApiError(
+        `Plaud ${options.method ?? "GET"} ${path.split("?")[0]} returned application status ${applicationStatus ?? "missing"}`,
+        bundle.response.status,
+        bodyForError,
       );
     }
 
@@ -423,7 +645,8 @@ export function normalizeApiBase(candidate: string | null | undefined): string |
 
   try {
     const url = new URL(withProtocol);
-    if (!url.hostname.endsWith(".plaud.ai")) {
+    // The bearer travels to this base: HTTPS on a Plaud host only.
+    if (url.protocol !== "https:" || !url.hostname.endsWith(".plaud.ai") || url.username || url.password) {
       return null;
     }
 

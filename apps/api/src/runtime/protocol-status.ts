@@ -38,6 +38,9 @@ export function buildPlaudMirrorProtocolStatus(
       missingCount,
       health.coverage.upstreamDeleted,
     ),
+    buildUpstreamInventoryCheck(plaudTotal, health.coverage.mirrored, health.coverage.localOnly),
+    buildFreshnessCheck(health, nowIso),
+    buildConsecutiveFailureCheck(health),
     buildSchedulerCheck(health),
     buildOutboxCheck(health),
   ];
@@ -202,6 +205,121 @@ function buildCoverageCheck(
     condition: "ok",
     severity: "none",
     summary: `Local mirror covers ${mirrored}/${plaudTotal} Plaud recording(s), with ${dismissed} still dismissed in Plaud.${tombstoneSuffix}`,
+  };
+}
+
+// A listing that suddenly reports nothing (or loses a large share of what is
+// mirrored) is an upstream/API failure until proven otherwise, not "0/0 ok".
+// 2026-11-26..12-01: Plaud's 4.0 migration made the legacy listing answer an
+// error envelope that read as an empty account, and this status stayed ok.
+export const LOCAL_ONLY_ALERT_MIN = 25;
+export const LOCAL_ONLY_ALERT_RATIO = 0.1;
+
+export function buildUpstreamInventoryCheck(
+  plaudTotal: number | null,
+  mirrored: number,
+  localOnly: number,
+): ProtocolStatusCheck {
+  const localKnown = mirrored + localOnly;
+  if (plaudTotal === 0 && localKnown > 0) {
+    return {
+      name: "upstream-inventory",
+      condition: "degraded",
+      severity: "critical",
+      summary: `Plaud reports 0 recordings while ${localKnown} are mirrored locally; the Plaud listing is not trustworthy.`,
+    };
+  }
+  if (plaudTotal !== null && localOnly > Math.max(LOCAL_ONLY_ALERT_MIN, plaudTotal * LOCAL_ONLY_ALERT_RATIO)) {
+    return {
+      name: "upstream-inventory",
+      condition: "degraded",
+      severity: "warning",
+      summary: `${localOnly} locally mirrored recording(s) are absent from Plaud's listing of ${plaudTotal}; check for an upstream API change before trusting coverage.`,
+    };
+  }
+  return {
+    name: "upstream-inventory",
+    condition: "ok",
+    severity: "none",
+    summary: `Plaud listing is consistent with the local mirror (${localOnly} local-only).`,
+  };
+}
+
+// A scheduler that stopped finishing runs (process stuck, container down
+// behind a cached endpoint, run never closing) must surface even when the
+// last finished run was fine. Three intervals, never less than 45 minutes.
+export const FRESHNESS_INTERVALS = 3;
+export const FRESHNESS_MIN_MS = 45 * 60 * 1000;
+
+export function buildFreshnessCheck(health: ServiceHealth, nowIso: string): ProtocolStatusCheck {
+  if (!health.scheduler.enabled) {
+    return {
+      name: "sync-freshness",
+      condition: "ok",
+      severity: "none",
+      summary: "Scheduler is disabled; freshness is operator-driven.",
+    };
+  }
+  const limitMs = Math.max(FRESHNESS_MIN_MS, FRESHNESS_INTERVALS * health.scheduler.intervalMs);
+  if (health.activeRun) {
+    // A running sync is fresh only while it is younger than the limit; a run
+    // stuck for hours must not hide behind "running".
+    const runAgeMs = Date.parse(nowIso) - Date.parse(health.activeRun.startedAt);
+    return !Number.isFinite(runAgeMs) || runAgeMs > limitMs
+      ? {
+          name: "sync-freshness",
+          condition: "degraded",
+          severity: "critical",
+          summary: `A Plaud sync has been running for ${Math.round(runAgeMs / 60000)} minute(s) (limit ${Math.round(limitMs / 60000)}).`,
+        }
+      : { name: "sync-freshness", condition: "ok", severity: "none", summary: "A sync is running." };
+  }
+  const finishedAt = health.lastSync?.finishedAt ? Date.parse(health.lastSync.finishedAt) : Number.NaN;
+  const ageMs = Date.parse(nowIso) - finishedAt;
+  if (!Number.isFinite(finishedAt) || ageMs > limitMs) {
+    return {
+      name: "sync-freshness",
+      condition: "degraded",
+      severity: "critical",
+      summary: Number.isFinite(finishedAt)
+        ? `No Plaud sync has finished for ${Math.round(ageMs / 60000)} minute(s) (limit ${Math.round(limitMs / 60000)}).`
+        : "No finished Plaud sync is recorded while the scheduler is enabled.",
+    };
+  }
+  return {
+    name: "sync-freshness",
+    condition: "ok",
+    severity: "none",
+    summary: `Latest sync finished ${Math.round(ageMs / 60000)} minute(s) ago.`,
+  };
+}
+
+// One failed run is often transient (network, Plaud hiccup) and stays a
+// warning on `latest-sync`. Two finished runs in a row failing is a broken
+// sync: critical, so external monitoring (Sentinel) alerts on it.
+export const CONSECUTIVE_FAILURE_CRITICAL = 2;
+
+export function buildConsecutiveFailureCheck(health: ServiceHealth): ProtocolStatusCheck {
+  let failures = 0;
+  for (const run of health.recentSyncRuns) {
+    if (run.status !== "failed") {
+      break;
+    }
+    failures += 1;
+  }
+  if (failures >= CONSECUTIVE_FAILURE_CRITICAL) {
+    return {
+      name: "sync-failures",
+      condition: "degraded",
+      severity: "critical",
+      summary: `The last ${failures} Plaud sync runs failed in a row; see the authenticated operator panel.`,
+    };
+  }
+  return {
+    name: "sync-failures",
+    condition: "ok",
+    severity: "none",
+    summary: failures === 1 ? "The latest Plaud sync failed once; the next run will retry." : "No consecutive Plaud sync failures.",
   };
 }
 
