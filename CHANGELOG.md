@@ -4,6 +4,13 @@ All notable changes to Plaud Mirror are documented in this file.
 
 This project follows Semantic Versioning (SemVer): MAJOR.MINOR.PATCH.
 
+## [0.18.1] - 2026-12-01
+
+### Fixed
+
+- The protocol status summary now headlines the worst critical check instead
+  of "sync ok" (observed on 0.18.0 before its first 4.0 sync).
+
 ## [0.18.0] - 2026-12-01
 
 ### Fixed

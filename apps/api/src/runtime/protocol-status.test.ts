@@ -223,6 +223,7 @@ test("a Plaud listing of 0 while recordings are mirrored is critical, not ok", (
 
   assert.equal(snapshot.condition, "degraded");
   assert.equal(snapshot.severity, "critical");
+  assert.match(snapshot.summary, /^Plaud Mirror sync critical: Plaud reports 0 recordings/);
   const check = snapshot.checks?.find((item) => item.name === "upstream-inventory");
   assert.equal(check?.severity, "critical");
   assert.match(check?.summary ?? "", /0 recordings while 977/);
