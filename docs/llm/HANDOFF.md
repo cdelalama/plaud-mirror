@@ -4,6 +4,12 @@ Last Updated: 2026-12-04 - Claude Code (claude-fable-5-2) (DocKit 4.30.0 adoptio
 
 ## LLM-DocKit 4.30.0 adopted in source - 2026-12-04
 
+Publication receipt: d80316c is on origin/main (0.18.3). The validated Dossier
+no_change assessment retained local L9 and shared revision 9. Media2Text owns
+the STT implementation, published separately as 0.44.0 at 4bc6dfd. No NAS
+installation occurred. Required private audit/rollback evidence is retained
+with project ownership and a 2027-01-03 retention review.
+
 Last Updated: 2026-12-04 - Claude Code (claude-fable-5-2), executor; the GPT
 parent session audits and owns publication. Carlos asked first for the latest
 LLM-DocKit. This checkout moved from 4.28.1 (cc8a3e8) to 4.30.0 (25b6282) by a
