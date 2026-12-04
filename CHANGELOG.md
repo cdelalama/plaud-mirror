@@ -4,6 +4,16 @@ All notable changes to Plaud Mirror are documented in this file.
 
 This project follows Semantic Versioning (SemVer): MAJOR.MINOR.PATCH.
 
+## [0.18.3] - 2026-12-04
+
+### Changed
+
+- Adopt LLM-DocKit 4.30.0 (full template sync from 4.28.1): version bumps that
+  can preserve HANDOFF history, the opt-in reviewed default-branch pre-push
+  gate (source files only; no Git hook installed and no project gate adopted),
+  and the refreshed validator, trace check and their tests. Tooling and
+  documentation only; no application runtime change.
+
 ## [0.18.2] - 2026-12-01
 
 ### Fixed

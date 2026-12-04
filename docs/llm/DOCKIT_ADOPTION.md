@@ -1,3 +1,48 @@
+# DocKit 4.30.0 adoption - 2026-12-04
+
+Upstream: 4.30.0 at 25b6282 (LLM-DocKit main, equal to origin/main when read).
+Previous recorded identity: 4.28.1 at cc8a3e8 (full apply of 2026-12-01).
+Plaud source 0.18.3 is tooling/docs only. Requested by Carlos on 2026-12-04
+("lo primero que quiero es que te asegures de que estamos en la ultima version
+de LLM DocKit y, si no, que la actualices").
+
+Method: `scripts/dockit-sync.sh --dry-run`, inspection, then a full `--apply`
+for this project only. No `--force`, no task branch and no worktree. Post-sync
+version validation passed (27 targets). The rollback backup
+`.git/.dockit/backups/20261204_200824.ccXwpo` is retained under the sync
+tool's own custody note.
+
+Delivered (byte-identical to the template after the apply):
+`scripts/bump-version.sh`, `scripts/check-version-sync.sh`,
+`scripts/dockit-validate-session.sh`, `scripts/test-validator.sh`,
+`scripts/dockit-trace-check.py`, and new `scripts/pre-push-hook.sh`,
+`scripts/dockit-install-pre-push-hook.sh`, `docs/PRE_PUSH_GATES.md`.
+`docs/DELIVERY_CONTRACT.md` and `docs/integrations/CODEX.md` were refreshed and
+carry this project's version marker.
+
+Local variant preserved: the dry-run reported one conflict, the managed
+`trace-protocol` section. Its template text did not change between cc8a3e8 and
+25b6282; the only difference is this project's deliberate label
+"requires executor patch DocKit 4.9.1" (upstream: "v4.9.1"), kept since the
+4.17.0 adoption to avoid a cross-product prose-version false positive. The line
+was set to the upstream wording for the duration of the apply and restored
+immediately afterwards, so the section is unchanged in this revision. The sync
+tool will report the same conflict on the next full dry-run for the same reason.
+
+Not adopted: the pre-push gate is opt-in. No `scripts/project-pre-push-gate.sh`,
+no `docs/llm/PROJECT_PRE_PUSH_GATE_REQUIRED` marker and no installed Git hook
+exist here; `bump-version.sh` therefore keeps replacing the HANDOFF version
+marker as before. Adopting the gate is a separate owner decision.
+
+No upstream ownership or identity was copied: README, PROJECT_CONTEXT,
+ARCHITECTURE, HANDOFF, HISTORY, DECISIONS, the idea index and the Dossier
+declaration are skip-strategy files and remain this project's own.
+
+Validation after the apply: `scripts/check-version-sync.sh` OK;
+`scripts/dockit-validate-session.sh` results are recorded in the HISTORY entry.
+
+## Preserved earlier adoption receipts
+
 # DocKit 4.18.0 adoption - 2026-09-30
 
 Upstream: 4.18.0 at ae2bd1df20587974f4c7496032bbb6db176cbb34,
@@ -18,8 +63,6 @@ sync-state rewrite ran. This is current applicable-feature adoption with deliber
 project variants (validator/tests/version targets/hooks), not byte parity with a
 blank scaffold. Historical full-template state is not evidence of current parity.
 Exact source review and validation are recorded in REVIEWS.md.
-
-## Preserved earlier adoption receipts
 
 # DocKit selective adoption - 2026-09-29
 

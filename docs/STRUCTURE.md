@@ -1,4 +1,4 @@
-<!-- doc-version: 0.18.2 -->
+<!-- doc-version: 0.18.3 -->
 # Repository Structure Guide
 
 This document describes the actual Plaud Mirror repository layout as of the first usable Phase 2 slice.
@@ -177,6 +177,7 @@ Read in this order before changing runtime scope:
 - `scripts/dockit-workspace.py`: upstream portable task-record validation.
 - `scripts/dockit-session-gate.sh`: session-aware Claude documentation gate.
 - `docs/integrations/CODEX.md`: optional Codex hook integration.
+- `docs/PRE_PUSH_GATES.md`, `scripts/pre-push-hook.sh`, `scripts/dockit-install-pre-push-hook.sh`: upstream opt-in default-branch pre-push gate (DocKit 4.29.0+); sources only, not installed or adopted here.
 
 Dossier language correction and delivery: `docs/operations/DOSSIER_LANGUAGE_2026-09-30.md`.
 

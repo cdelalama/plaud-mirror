@@ -1,4 +1,4 @@
-<!-- doc-version: 0.18.2 -->
+<!-- doc-version: 0.18.3 -->
 # Plaud Mirror
 
 Self-hosted Plaud audio mirror with a local operator panel, manual/continuous

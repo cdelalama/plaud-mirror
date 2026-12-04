@@ -1,6 +1,31 @@
-Last Updated: 2026-12-01 - Claude Code (DocKit 4.28.1 adoption; Plaud 4.0 sync repair in progress; historical observations preserved).
+Last Updated: 2026-12-04 - Claude Code (claude-fable-5-2) (DocKit 4.30.0 adoption, source 0.18.3, tooling only; historical observations preserved).
 
-<!-- doc-version: 0.18.2 -->
+<!-- doc-version: 0.18.3 -->
+
+## LLM-DocKit 4.30.0 adopted in source - 2026-12-04
+
+Last Updated: 2026-12-04 - Claude Code (claude-fable-5-2), executor; the GPT
+parent session audits and owns publication. Carlos asked first for the latest
+LLM-DocKit. This checkout moved from 4.28.1 (cc8a3e8) to 4.30.0 (25b6282) by a
+full sync without `--force`: new version-bump, validator and trace-check bytes
+and the opt-in pre-push gate sources. No Git hook was installed, no project gate
+was adopted and the local "DocKit 4.9.1" Trace wording is preserved. Source is
+0.18.3, tooling and documentation only; the NAS keeps running 0.18.2 and nothing
+was built or deployed. Receipt: `docs/llm/DOCKIT_ADOPTION.md`.
+
+The same instruction asks for the new OpenAI transcription model and for key
+rotation. Plaud Mirror holds no speech-to-text provider code or key; that work
+belongs to Media2Text (`youtube2text`) and is recorded there. Nothing changes
+in the Plaud Mirror product for it.
+
+The reviewing parent session (Codex/GPT) ran the upstream LLM-DocKit self-test
+in its own repository (160 passed) and publishes this adoption; the executor
+did not commit. Validation here: version sync OK (27 targets), session
+validator exit 0, idea check pass against the explicit baseline 5690306, and
+`npm test` exit 0. Next step: none for this adoption; the open product work
+recorded below keeps its own priority. Dossier assessment: no_change
+(tooling-only adoption; no milestone, decision, priority or operator next
+action changed).
 
 ## Sync stopped by the Plaud 4.0 account migration - 2026-12-01
 
